@@ -5,7 +5,16 @@ import {
 } from 'lucide-react';
 import { useWargameStore } from '../store/useWargameStore';
 import type { ActivePerspective, TimeScale } from '../types/wargame';
+import { SCENARIO_FOG_BAY_RELAY } from '../scenarios/fogBayRelayScenario';
+import { INFORMATION_EXERCISE } from '../scenarios/informationExercise';
+import { SCENARIO_INTERACTIVE_TUTORIAL } from '../scenarios/tutorialScenario';
 import { Select } from './ui/select';
+
+const learningPath = [
+  { id: INFORMATION_EXERCISE.id, label: '入门 · 有限信息演练' },
+  { id: SCENARIO_INTERACTIVE_TUTORIAL.id, label: '教学 · 联合作战指挥基础演练' },
+  { id: SCENARIO_FOG_BAY_RELAY.id, label: '进阶 · 雾湾接力' },
+];
 
 const TIME_SCALES: TimeScale[] = [1, 5, 15, 60];
 const EXIT_REPLAY_HINT = '请先退出回放';
@@ -37,6 +46,18 @@ export const TopCommandHeader = React.memo(function TopCommandHeader({
 }: HeaderProps) {
   const currentScenario = useWargameStore((s) => s.currentScenario);
   const availableScenarios = useWargameStore((s) => s.availableScenarios);
+  const scenarioChoices = React.useMemo(() => {
+    const remaining = new Map(availableScenarios.map((scenario) => [scenario.id, scenario]));
+    const options = learningPath.flatMap(({ id, label }) => {
+      const scenario = remaining.get(id);
+      if (!scenario) return [];
+      remaining.delete(id);
+      const seconds = scenario.victoryConditions?.durationSec;
+      return [{ id, label: seconds ? `${label} · ${Math.ceil(seconds / 60)} 分钟` : label }];
+    });
+    for (const { id, title } of remaining.values()) options.push({ id, label: title.replace(' // ', ' · ') });
+    return options;
+  }, [availableScenarios]);
   const simTimeSecond = useWargameStore((s) => Math.floor(s.simTime / 1000));
   const timeScale = useWargameStore((s) => s.timeScale);
   const setTimeScale = useWargameStore((s) => s.setTimeScale);
@@ -451,9 +472,7 @@ export const TopCommandHeader = React.memo(function TopCommandHeader({
             wrapperClassName="scenario-select"
             className="h-8 text-xs"
           >
-            {availableScenarios.map((sc) => (
-              <option key={sc.id} value={sc.id}>{sc.title.replace(' // ', ' · ')}</option>
-            ))}
+            {scenarioChoices.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
           </Select>
           {!compact && <>{briefAndSeat}<div className="header-divider" aria-hidden="true" />{modeControls}</>}
         </div>

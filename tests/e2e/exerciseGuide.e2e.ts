@@ -5,6 +5,21 @@ test.beforeEach(async ({ page }) => {
   await page.route('https://tiles.openfreemap.org/**', (route) => route.abort());
 });
 
+test('offers a learning path before the longer scenarios and keeps keyboard selection', async ({ page }) => {
+  await page.goto('/');
+  const picker = page.getByRole('button', { name: /选择战役想定.*有限信息演练/ });
+  await picker.click();
+  const menu = page.getByRole('listbox', { name: '选择战役想定' });
+  const choices = menu.getByRole('option');
+  await expect(choices.nth(0)).toHaveText('入门 · 有限信息演练 · 15 分钟');
+  await expect(choices.nth(1)).toHaveText('教学 · 联合作战指挥基础演练 · 10 分钟');
+  await expect(choices.nth(2)).toHaveText('进阶 · 雾湾接力 · 35 分钟');
+  await menu.press('ArrowDown');
+  await menu.press('Enter');
+  await expect(page.getByLabel('选择战役想定')).toHaveValue('interactive_command_tutorial');
+  await expect(page.getByRole('region', { name: '演练开局' })).toBeHidden();
+});
+
 test('shows the seat’s scoring rule and keeps optional scheduling out of other tabs', async ({ page }) => {
   await page.goto('/');
   const card = page.getByRole('region', { name: '演练开局' });
