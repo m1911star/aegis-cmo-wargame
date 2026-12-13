@@ -3,7 +3,8 @@ import type { LayerSpecification, SourceSpecification, StyleSpecification } from
 import { BasemapLoader, BASEMAP_PRESETS, DEFAULT_BASEMAP, prepareOnlineStyle, basemapFallbackImage, type BasemapState } from '../../../src/map/basemaps';
 import { mergeBasemapStyle } from '../../../src/map/basemapTransition';
 import { createOfflineBasemap } from '../../../src/map/offlineBasemap';
-import { installTacticalLayers, type TacticalLayerHost } from '../../../src/map/tacticalLayers';
+import { createLayerUpdater, installTacticalLayers, TACTICAL_SOURCE_IDS, type TacticalLayerHost } from '../../../src/map/tacticalLayers';
+import { projectTacticalState } from '../../../src/map/tacticalProjection';
 import { useWargameStore as store } from '../../../src/store/useWargameStore';
 import { canonicalBattleState } from '../../../src/store/battleRecording';
 
@@ -211,6 +212,36 @@ test('style diffs keep a single offline backdrop below the live overlays until f
     layers: [online.layers[0], previous.layers.at(-1)!] }, style('dark'), offline);
   expect(visible.sources).not.toHaveProperty('procedural-land');
   expect(visible.layers.map((layer) => layer.id)).toEqual(['water', 'units-symbol-layer']);
+});
+
+test('only changed GeoJSON reaches map workers, including clears and replacement sources', () => {
+  const writes: { id: string; data: GeoJSON.FeatureCollection }[] = [];
+  const source = (id: string) => ({ setData: (data: GeoJSON.FeatureCollection) => writes.push({ id, data }) });
+  const sources = new Map([...TACTICAL_SOURCE_IDS].map((id) => [id, source(id)]));
+  const layers = createLayerUpdater({ getSource: (id: string) => sources.get(id) as never });
+  const projection = projectTacticalState(store.getState());
+  layers.updateProjection(projection);
+  expect(new Set(writes.map(({ id }) => id)).size).toBe(Object.keys(projection).length);
+  writes.length = 0;
+  layers.updateProjection(structuredClone(projection));
+  expect(writes).toHaveLength(0);
+
+  const updated = structuredClone(projection);
+  updated.landZones = [{ type: 'Feature', properties: { label: 'first' }, geometry: { type: 'Point', coordinates: [1, 2] } }];
+  layers.updateProjection(updated);
+  layers.update('land-zones-source', [{ ...updated.landZones[0], properties: { label: 'second' } }]);
+  layers.update('land-zones-source', []);
+  layers.update('land-zones-source', []);
+  expect(writes.map(({ id }) => id)).toEqual(['land-zones-source', 'land-zones-source', 'land-zones-source']);
+  expect(writes.at(-1)?.data).toEqual({ type: 'FeatureCollection', features: [] });
+
+  writes.length = 0;
+  sources.delete('units-source');
+  layers.update('units-source', projection.units);
+  expect(writes).toHaveLength(0);
+  sources.set('units-source', source('units-source'));
+  layers.update('units-source', projection.units);
+  expect(writes).toEqual([{ id: 'units-source', data: { type: 'FeatureCollection', features: projection.units } }]);
 });
 
 test('all tactical overlays reinstall after a style change, without duplicate registration', () => {

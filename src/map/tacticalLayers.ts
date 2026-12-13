@@ -1,13 +1,49 @@
-import type { Map, LayerSpecification, SourceSpecification } from 'maplibre-gl';
+import equal from 'fast-deep-equal';
+import type { GeoJSONSource, Map, LayerSpecification, SourceSpecification } from 'maplibre-gl';
+import type { TacticalProjection } from './tacticalProjection';
 
 export type TacticalLayerHost = Pick<Map, 'getSource' | 'addSource' | 'getLayer' | 'addLayer'>;
 
+const projectionSources: Record<keyof TacticalProjection, string> = {
+  terrainRidges: 'terrain-source',
+  landZones: 'land-zones-source',
+  acousticZones: 'acoustic-zones-source',
+  weatherZones: 'weather-zones-source',
+  controlZones: 'control-zones-source',
+  missions: 'missions-source',
+  envelopes: 'envelopes-source',
+  aou: 'aou-source',
+  waypointLines: 'waypoints-line-source',
+  waypointNodes: 'waypoints-node-source',
+  missileTrails: 'missiles-trail-source',
+  missilePoints: 'missiles-point-source',
+  referencePoints: 'rp-source',
+  explosions: 'explosions-source',
+  fireControlLinks: 'fire-control-source',
+  units: 'units-source',
+};
+const projectionKeys = Object.keys(projectionSources) as (keyof TacticalProjection)[];
 export const TACTICAL_SOURCE_IDS: ReadonlySet<string> = new Set([
-  'terrain-source', 'land-zones-source', 'acoustic-zones-source', 'weather-zones-source',
-  'control-zones-source', 'missions-source', 'envelopes-source', 'aou-source',
-  'waypoints-line-source', 'waypoints-node-source', 'missiles-trail-source', 'missiles-point-source',
-  'rp-source', 'explosions-source', 'fire-control-source', 'units-source', 'ruler-source', 'draw-polygon-source',
+  ...Object.values(projectionSources), 'ruler-source', 'draw-polygon-source',
 ]);
+
+export function createLayerUpdater(map: Pick<Map, 'getSource'>) {
+  // Each projection is immutable, but recreates feature arrays even when nothing moved.
+  // A new MapLibre source must receive the current data even if it reuses an old ID.
+  const previous = new WeakMap<GeoJSONSource, GeoJSON.Feature[]>();
+  function update(id: string, features: GeoJSON.Feature[]) {
+    const source = map.getSource<GeoJSONSource>(id);
+    if (!source || equal(previous.get(source), features)) return;
+    source.setData({ type: 'FeatureCollection', features });
+    previous.set(source, features);
+  }
+  return {
+    update,
+    updateProjection(projection: TacticalProjection) {
+      for (const key of projectionKeys) update(projectionSources[key], projection[key]);
+    },
+  };
+}
 
 // A style swap can clear custom layers. Reinstall them without touching the simulation world.
 export function installTacticalLayers(map: TacticalLayerHost) {

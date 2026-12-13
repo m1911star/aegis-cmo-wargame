@@ -6,7 +6,7 @@ import { shallow } from 'zustand/shallow';
 import { useWargameStore } from '../store/useWargameStore';
 import { projectTacticalState } from './tacticalProjection';
 import { createOfflineBasemap } from './offlineBasemap';
-import { installTacticalLayers } from './tacticalLayers';
+import { createLayerUpdater, installTacticalLayers } from './tacticalLayers';
 import { createMapBasemapLoader } from './basemapTransition';
 import {
   BASEMAP_PRESETS, OPENFREEMAP_TILEJSON, initialBasemapState, basemapFallbackImage,
@@ -249,6 +249,7 @@ export const TacticalMapCanvas = React.memo(function TacticalMapCanvas({
       }
     });
 
+    const layers = createLayerUpdater(map);
     const syncRulerLayer = () => {
       const { start, end } = rulerRef.current;
       const features: GeoJSON.Feature[] = [];
@@ -258,7 +259,7 @@ export const TacticalMapCanvas = React.memo(function TacticalMapCanvas({
         type: 'Feature', properties: { kind: 'ruler' },
         geometry: { type: 'LineString', coordinates: [start, end] },
       });
-      (map.getSource('ruler-source') as maplibregl.GeoJSONSource)?.setData({ type: 'FeatureCollection', features });
+      layers.update('ruler-source', features);
     };
 
     // ------------------------------------------------------------------------
@@ -289,64 +290,7 @@ export const TacticalMapCanvas = React.memo(function TacticalMapCanvas({
         environment: state.environment,
         objectives: state.objectives,
       });
-      (map.getSource('terrain-source') as maplibregl.GeoJSONSource)?.setData({
-        type: 'FeatureCollection', features: projection.terrainRidges,
-      });
-      (map.getSource('land-zones-source') as maplibregl.GeoJSONSource)?.setData({
-        type: 'FeatureCollection', features: projection.landZones,
-      });
-      (map.getSource('acoustic-zones-source') as maplibregl.GeoJSONSource)?.setData({
-        type: 'FeatureCollection', features: projection.acousticZones,
-      });
-      if (map.getLayer('terrain-extrusion-layer')) {
-        map.setLayoutProperty(
-          'terrain-extrusion-layer',
-          'visibility',
-          state.mapLayers.show3dTerrain ? 'visible' : 'none'
-        );
-      }
-      (map.getSource('weather-zones-source') as maplibregl.GeoJSONSource)?.setData({
-        type: 'FeatureCollection', features: projection.weatherZones,
-      });
-      (map.getSource('control-zones-source') as maplibregl.GeoJSONSource)?.setData({
-        type: 'FeatureCollection', features: projection.controlZones,
-      });
-      (map.getSource('missions-source') as maplibregl.GeoJSONSource)?.setData({
-        type: 'FeatureCollection', features: projection.missions,
-      });
-
-      (map.getSource('envelopes-source') as maplibregl.GeoJSONSource)?.setData({
-        type: 'FeatureCollection', features: projection.envelopes,
-      });
-      (map.getSource('aou-source') as maplibregl.GeoJSONSource)?.setData({
-        type: 'FeatureCollection', features: projection.aou,
-      });
-
-      (map.getSource('waypoints-line-source') as maplibregl.GeoJSONSource)?.setData({
-        type: 'FeatureCollection', features: projection.waypointLines,
-      });
-      (map.getSource('waypoints-node-source') as maplibregl.GeoJSONSource)?.setData({
-        type: 'FeatureCollection', features: projection.waypointNodes,
-      });
-      (map.getSource('missiles-point-source') as maplibregl.GeoJSONSource)?.setData({
-        type: 'FeatureCollection', features: projection.missilePoints,
-      });
-      (map.getSource('missiles-trail-source') as maplibregl.GeoJSONSource)?.setData({
-        type: 'FeatureCollection', features: projection.missileTrails,
-      });
-
-      (map.getSource('units-source') as maplibregl.GeoJSONSource)?.setData({
-        type: 'FeatureCollection', features: projection.units,
-      });
-      (map.getSource('rp-source') as maplibregl.GeoJSONSource)?.setData({
-        type: 'FeatureCollection', features: projection.referencePoints,
-      });
-      (map.getSource('explosions-source') as maplibregl.GeoJSONSource)?.setData({
-        type: 'FeatureCollection', features: projection.explosions,
-      });
-      (map.getSource('fire-control-source') as maplibregl.GeoJSONSource)?.setData({
-        type: 'FeatureCollection', features: projection.fireControlLinks,
-      });
+      layers.updateProjection(projection);
       const polyVerts = state.pendingPolygonDraft?.vertices ?? [];
       const drawFeatures: GeoJSON.Feature[] = polyVerts.map((pt, idx) => ({
         type: 'Feature',
@@ -366,18 +310,17 @@ export const TacticalMapCanvas = React.memo(function TacticalMapCanvas({
           geometry: { type: 'Polygon', coordinates: [[...polyVerts, polyVerts[0]]] },
         });
       }
-      (map.getSource('draw-polygon-source') as maplibregl.GeoJSONSource)?.setData({
-        type: 'FeatureCollection',
-        features: drawFeatures,
-      });
-      syncRulerLayer();
+      layers.update('draw-polygon-source', drawFeatures);
     };
 
     let syncedSource: maplibregl.Source | undefined;
     map.on('style.load', () => {
       if (syncedSource && map.getSource('units-source') === syncedSource) return;
       installTacticalLayers(map);
+      map.setLayoutProperty('terrain-extrusion-layer', 'visibility',
+        useWargameStore.getState().mapLayers.show3dTerrain ? 'visible' : 'none');
       syncStoreToLayers();
+      syncRulerLayer();
       syncedSource = map.getSource('units-source');
     });
 
