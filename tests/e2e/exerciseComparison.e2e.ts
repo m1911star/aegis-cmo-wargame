@@ -36,6 +36,11 @@ test('reads a report, finishes the default Red exercise and compares the next ru
   await result.getByRole('button', { name: /查看完整复盘/ }).click();
   await page.getByRole('dialog', { name: '战后复盘' }).getByRole('button', { name: '关闭', exact: true }).click();
   await expect(comparison).toBeVisible();
+  await result.getByRole('button', { name: '回放任务记录' }).click();
+  const player = page.getByRole('region', { name: '地图航迹回放播放器' });
+  await player.getByRole('slider').press('ArrowLeft');
+  await player.getByRole('button', { name: '退出回放' }).click();
+  await expect(comparison.getByRole('row', { name: /可选排程/ })).toHaveAccessibleName(/未安排.*已停止/);
 });
 
 test('compares only consecutive attempts and discards a previous result on reset or seat change', async ({ page }) => {

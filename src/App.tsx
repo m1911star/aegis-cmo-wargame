@@ -32,6 +32,8 @@ const initialPanels = (): WorkspacePanels => {
 
 const isCompactRouteEditor = (s: WargameStoreState) => isNarrowWorkspace() && s.interactionMode === 'plot_waypoint';
 
+const retryContext = (s: WargameStoreState) => [selectSimulationSession(s), s.playerSide, s.playMode, s.catalog] as const;
+
 const hasExerciseGuide = (s: WargameStoreState) => s.currentScenario.id === INFORMATION_EXERCISE.id &&
   s.playMode === 'command' && !s.campaignState && !s.campaignStageStart && !s.replayPlayer;
 const isExerciseOpening = (s: WargameStoreState) => hasExerciseGuide(s) &&
@@ -41,7 +43,8 @@ export default function App() {
   const [panels, setPanels] = useState(initialPanels);
   const [compact, setCompact] = useState(isNarrowWorkspace);
   const [debriefDismissed, setDebriefDismissed] = useState(false);
-  const [previousAttempt, setPreviousAttempt] = useState<ExerciseAttempt>();
+  const [retry, setRetry] = useState<{ context: ReturnType<typeof retryContext>; previous: ExerciseAttempt }>();
+  const matchesRetry = useWargameStore((s) => !retry || !!s.replayPlayer || shallow(retry.context, retryContext(s)));
   const [guidePage, setGuidePage] = useState<GuidePage>('auto');
   const [activeTab, setActiveTab] = useState<SidebarTab>('orbat');
   const [objectivesExpanded, setObjectivesExpanded] = useState(false);
@@ -61,11 +64,9 @@ export default function App() {
 
   useEffect(() => { void useWargameStore.getState().refreshAutosaveAvailability(); }, []);
 
-  useEffect(() => useWargameStore.subscribe(
-    (s) => [selectSimulationSession(s), s.playerSide, s.playMode, s.catalog] as const,
-    () => setPreviousAttempt(undefined),
-    { equalityFn: shallow },
-  ), []);
+  useEffect(() => {
+    if (!matchesRetry) setRetry(undefined);
+  }, [matchesRetry]);
 
   useEffect(() => {
     if (!battleResult) setDebriefDismissed(false);
@@ -330,7 +331,11 @@ export default function App() {
       {/* 模态框：战役简报、装备数据库、实时兵力投放、想定 JSON 序列化 */}
       <TacticalModals />
       {battleResult && !replayPlayer && !modalOpen && !debriefDismissed && (
-        <BattleResultOverlay previousAttempt={previousAttempt} onRetry={setPreviousAttempt} onDismiss={() => setDebriefDismissed(true)} />
+        <BattleResultOverlay
+          previousAttempt={matchesRetry ? retry?.previous : undefined}
+          onRetry={(previous) => setRetry({ context: retryContext(useWargameStore.getState()), previous })}
+          onDismiss={() => setDebriefDismissed(true)}
+        />
       )}
       <ActionFeedbackToast />
       <RiskEngagementDialog />
