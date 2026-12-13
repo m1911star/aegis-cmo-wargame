@@ -21,7 +21,11 @@ import { InspectorTacviewCard } from './tacview/InspectorTacviewCard';
 import { UnitWeaponsHangarPanel } from './inspector/UnitWeaponsHangarPanel';
 
 const EMPTY_MISSIONS: never[] = [];
-type InspectorSections = Record<'kinematics' | 'doctrine' | 'systems', boolean>;
+const inspectorLinks = [
+  ['overview', '概览'], ['kinematics', '航路'], ['doctrine', '条令'], ['systems', '系统'],
+] as const;
+type InspectorSection = typeof inspectorLinks[number][0];
+type InspectorSections = Record<Exclude<InspectorSection, 'overview'>, boolean>;
 
 export const RightUnitTelemetryInspector = React.memo(function RightUnitTelemetryInspector({ open }: { open: boolean }) {
   const [selectedTankerId, setSelectedTankerId] = useState('');
@@ -35,6 +39,7 @@ function InspectorContents({ selectedTankerId, setSelectedTankerId, sections, se
   sections: InspectorSections;
   setSections: React.Dispatch<React.SetStateAction<InspectorSections>>;
 }) {
+  const contentRef = React.useRef<HTMLDivElement>(null);
   const rawUnit = useWargameStore((state) =>
     state.selectedUnitId ? state.units[state.selectedUnitId] ?? null : null
   );
@@ -190,7 +195,22 @@ function InspectorContents({ selectedTankerId, setSelectedTankerId, sections, se
   const totalAmmo = selectedUnit.mounts.reduce((sum, mount) => sum + mount.currentAmmo, 0);
   const readyHangarSlot = selectedUnit.hangar.find((slot) => slot.readyAirframes > 0 && slot.cooldownRemainingSec <= 0);
   const isDestroyed = selectedUnit.hp <= 0 || selectedUnit.status === 'destroyed';
+  const goToSection = (key: InspectorSection) => {
+    const content = contentRef.current;
+    if (!content) return;
+    if (key === 'overview') {
+      content.scrollTop = 0;
+      content.focus({ preventScroll: true });
+      return;
+    }
+    const section = content.querySelector<HTMLDetailsElement>(`#inspector-${key}`);
+    if (!section) return;
+    section.open = true;
+    section.querySelector('summary')?.focus({ preventScroll: true });
+    content.scrollTop += section.getBoundingClientRect().top - content.getBoundingClientRect().top;
+  };
   const sectionProps = (key: keyof InspectorSections) => ({
+    id: `inspector-${key}`,
     open: sections[key],
     onToggle: (event: React.ToggleEvent<HTMLDetailsElement>) => {
       const expanded = event.currentTarget.open;
@@ -260,7 +280,15 @@ function InspectorContents({ selectedTankerId, setSelectedTankerId, sections, se
         )}
       </div>
 
-      <div className="flex-1 overflow-y-auto p-2.5 space-y-2.5 inspector-content">
+      <nav aria-label="详情分区" className="grid grid-cols-4 gap-1 border-b border-border bg-muted/40 p-1.5">
+        {inspectorLinks.map(([key, label]) => (
+          <button key={key} type="button" aria-controls={`inspector-${key}`} onClick={() => goToSection(key)}
+            className="cursor-pointer rounded-md border border-border bg-card py-1.5 text-xs text-slate-300 hover:bg-accent hover:text-white focus-visible:ring-2 focus-visible:ring-sky-400">
+            {label}
+          </button>
+        ))}
+      </nav>
+      <div id="inspector-overview" ref={contentRef} tabIndex={-1} className="flex-1 overflow-y-auto p-2.5 space-y-2.5 inspector-content">
         <InspectorTacviewCard anchorLabel={selectedUnit.callsign} />
         {selectedUnitIds.length > 1 && (
           <div className="p-2.5 rounded-lg bg-cyan-500/10 border border-cyan-400/35 space-y-2 text-[11px]">
