@@ -74,7 +74,6 @@ export class BasemapLoader {
   private controller?: AbortController;
   private requestTimer?: ReturnType<typeof setTimeout>;
   private tileTimer?: ReturnType<typeof setTimeout>;
-  private partialTimer?: ReturnType<typeof setTimeout>;
   private disposed = false;
   private cache = new Map<BasemapMode, StyleSpecification>();
   private baseSourceIds: string[] = [];
@@ -99,8 +98,7 @@ export class BasemapLoader {
 
   private stopWaitingForTiles() {
     clearTimeout(this.tileTimer);
-    clearTimeout(this.partialTimer);
-    this.tileTimer = this.partialTimer = undefined;
+    this.tileTimer = undefined;
   }
 
   private fallback(mode: BasemapMode) {
@@ -158,15 +156,8 @@ export class BasemapLoader {
     }
   }
 
-  markReady(fullyLoaded = true) {
-    if (this.tileTimer === undefined && this.partialTimer === undefined) return;
-    // Give adjacent tiles a chance to arrive, but don't wait for idle during a continuous pan.
-    if (!fullyLoaded) {
-      clearTimeout(this.tileTimer);
-      this.tileTimer = undefined;
-      this.partialTimer ??= setTimeout(() => this.markReady(), 500);
-      return;
-    }
+  markReady() {
+    if (this.tileTimer === undefined) return;
     this.stopWaitingForTiles();
     this.options.onTilesReady?.();
     this.update({ ...this.current, active: this.current.requested,

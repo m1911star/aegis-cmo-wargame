@@ -29,9 +29,24 @@ export function mergeBasemapStyle(
 
 export function createMapBasemapLoader(map: Map, offline: StyleSpecification, onState: (state: BasemapState) => void) {
   let primarySource: string | undefined;
-  let sourceWithTiles: Source | undefined;
+  let readySource: Source | undefined;
+  const loadedTiles = new Set<string>();
+  function checkCoverage() {
+    if (!primarySource || !loadedTiles.size) return;
+    const source = map.getSource(primarySource);
+    if (!source) return;
+    // An already loaded parent can cover a closer view while its detail tiles arrive.
+    // Canonical keys also cover copies of the same tile across the date line.
+    const visible = map.coveringTiles(source);
+    if (visible.length && visible.every((tile) => {
+      for (let z = tile.canonical.z; z >= source.minzoom; z--) {
+        if (loadedTiles.has(tile.calculateScaledKey(z, false))) return true;
+      }
+      return false;
+    })) loader.markReady();
+  }
   const cancelPrefetch = installPanPrefetch(map, () => {
-    if (!primarySource || sourceWithTiles?.type !== 'vector' || loader.state.status !== 'online') return;
+    if (!primarySource || readySource?.type !== 'vector' || loader.state.status !== 'online') return;
     return map.getSource<VectorTileSource>(primarySource);
   });
   const loader = new BasemapLoader({
@@ -42,6 +57,7 @@ export function createMapBasemapLoader(map: Map, offline: StyleSpecification, on
     },
     applyStyle(style, reload) {
       // The optional hillshade raster can finish before the actual geography.
+      const previousSource = primarySource && map.getSource(primarySource);
       const ids = Object.keys(style.sources);
       primarySource = style.sources[OFFLINE_SOURCE] ? undefined
         : ids.find((id) => style.sources[id].type === 'vector') ?? ids[0];
@@ -50,13 +66,19 @@ export function createMapBasemapLoader(map: Map, offline: StyleSpecification, on
         transformStyle: (previous, next) => mergeBasemapStyle(previous, next, offline),
       });
       // A theme change can reuse all the visible tiles and emit no new tile events.
-      if (primarySource && sourceWithTiles && map.getSource(primarySource) === sourceWithTiles) {
-        loader.markReady(map.isSourceLoaded(primarySource));
+      const source = primarySource && map.getSource(primarySource);
+      if (!source || source !== previousSource) {
+        readySource = undefined;
+        loadedTiles.clear();
+      } else if (source === readySource) {
+        loader.markReady();
       } else {
-        sourceWithTiles = undefined;
+        checkCoverage();
       }
     },
     onTilesReady() {
+      readySource = primarySource ? map.getSource(primarySource) : undefined;
+      loadedTiles.clear();
       if (!map.getSource(OFFLINE_SOURCE)) return;
       for (const layer of offline.layers) map.removeLayer(layer.id);
       for (const id of Object.keys(offline.sources)) map.removeSource(id);
@@ -69,9 +91,10 @@ export function createMapBasemapLoader(map: Map, offline: StyleSpecification, on
   map.on('sourcedata', (event) => {
     // MapLibre 5 emits individual tiles without a sourceDataType. Metadata alone
     // (or an idle map with a failed source) cannot replace the local backdrop.
-    if (event.sourceId !== primarySource || event.tile?.state !== 'loaded') return;
-    sourceWithTiles = map.getSource(event.sourceId);
-    loader.markReady(event.isSourceLoaded);
+    if (readySource || event.sourceId !== primarySource || event.tile?.state !== 'loaded') return;
+    loadedTiles.add(event.tile.tileID.canonical.key);
+    checkCoverage();
   });
+  map.on('moveend', checkCoverage);
   return loader;
 }

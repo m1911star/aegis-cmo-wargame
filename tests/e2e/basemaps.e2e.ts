@@ -78,6 +78,25 @@ test('keeps the local map during a slow tile load and reuses vector tiles across
   expect(errors).toEqual([]);
 });
 
+test('one online tile cannot uncover an otherwise incomplete viewport', async ({ page }) => {
+  let release!: (status: number) => void;
+  const pending = new Promise<number>((resolve) => { release = resolve; });
+  let first = true;
+  const { status, localMap, counts } = await mockBasemap(page, async () => {
+    if (!first) return pending;
+    first = false;
+    return 200;
+  });
+  await expect.poll(() => counts.tiles).toBeGreaterThan(1);
+  // Hold the neighbours back beyond the previous 500 ms partial-tile grace period.
+  await page.waitForTimeout(1000);
+  expect(await status.textContent()).toContain('加载中');
+  await expect(localMap).toBeVisible();
+  release(200);
+  await expect(status).toHaveText('OSM底图');
+  await expect(localMap).toHaveCount(0);
+});
+
 test('shows lower-resolution tiles while a zoomed view is still downloading', async ({ page }) => {
   let coarseReady!: (status: number) => void;
   let detailReady!: (status: number) => void;

@@ -98,7 +98,6 @@ describe('Loading, failure and lifecycle', () => {
     const h = harness(fakeFetch(async (url) => url === BASEMAP_PRESETS.dark.styleUrl
       ? new Promise<Response>((done) => { resolve = done; }) : Response.json(style())));
     await h.loader.select('geographic');
-    h.loader.markReady(false);
     expect(h.loader.state.status).toBe('loading');
     h.loader.markReady();
     const pending = h.loader.select('dark');

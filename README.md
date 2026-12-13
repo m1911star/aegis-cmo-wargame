@@ -151,7 +151,9 @@ Sensor → Weapon → Loadout → Platform
 
 ## 地图与外部数据
 
-启动时先显示本地 [Natural Earth](https://www.naturalearthdata.com/) 全球海陆轮廓和湖泊。默认的在线地理图和深色地理图使用 [OpenFreeMap](https://openfreemap.org/) 提供的 OpenStreetMap 数据。在线瓦片就绪后显示更精细的海岸线、岛屿和城市，放大时按样式和缩放级别逐步显示道路和地名。
+启动时先显示本地 [Natural Earth](https://www.naturalearthdata.com/) 全球海陆轮廓和湖泊。默认的在线地理图和深色地理图使用 [OpenFreeMap](https://openfreemap.org/) 提供的 OpenStreetMap 数据。
+
+在线瓦片覆盖当前视野后，地图才切换到更精细的海岸线、岛屿和城市。放大时先用已有的较低分辨率瓦片覆盖视野，随高分辨率瓦片到达，按样式和缩放级别逐步显示道路和地名。
 
 - 在线服务当前不需要 API Key。加载失败或超时会提示并保留本地底图，可以重试或在“包线图层”中选择“离线地理图”。
 - 离线地理图使用随应用发布的低分辨率数据，局部小岛可能省略，放大后不会增加细节。项目不批量下载或离线缓存第三方在线瓦片。
