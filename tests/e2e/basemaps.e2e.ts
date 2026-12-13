@@ -97,7 +97,12 @@ test('one online tile cannot uncover an otherwise incomplete viewport', async ({
   await expect(localMap).toHaveCount(0);
 });
 
-test('shows lower-resolution tiles while a zoomed view is still downloading', async ({ page }) => {
+test('zooming reuses the local tile and shows coarser online tiles while details download', async ({ page }) => {
+  const localTiles: string[] = [];
+  page.on('request', (request) => {
+    const { pathname } = new URL(request.url());
+    if (pathname.startsWith('/natural-earth/')) localTiles.push(pathname);
+  });
   let coarseReady!: (status: number) => void;
   let detailReady!: (status: number) => void;
   const coarse = new Promise<number>((resolve) => { coarseReady = resolve; });
@@ -116,6 +121,7 @@ test('shows lower-resolution tiles while a zoomed view is still downloading', as
   await expect(status).toHaveText('OSM底图');
   await expect(localMap).toHaveCount(0);
   detailReady(200);
+  expect(localTiles).toEqual(['/natural-earth/2/3/1.pbf']);
 });
 
 test('a deliberate drag hints at most two nearby tiles, respecting the data saver', async ({ page }) => {

@@ -89,6 +89,13 @@ export function createMapBasemapLoader(map: Map, offline: StyleSpecification, on
     loader.reportResourceError(sourceId);
   });
   map.on('sourcedata', (event) => {
+    if (event.sourceId === OFFLINE_SOURCE && event.sourceDataType === 'metadata') {
+      // Local fills and coastlines have no zoom-dependent layout or labels. Keep the
+      // parsed zoom-2 tile instead of sending it back to the worker at each zoom.
+      const source = map.getSource<VectorTileSource>(OFFLINE_SOURCE);
+      if (source) source.reparseOverscaled = false;
+      return;
+    }
     // MapLibre 5 emits individual tiles without a sourceDataType. Metadata alone
     // (or an idle map with a failed source) cannot replace the local backdrop.
     if (readySource || event.sourceId !== primarySource || event.tile?.state !== 'loaded') return;
