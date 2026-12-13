@@ -108,6 +108,33 @@ test('skips and reopens on the same compact map and focuses each guide destinati
   expect(await map.evaluate((current, initial) => current === initial, original)).toBe(true);
 });
 
+test('keeps an unconfirmed schedule while returning to the compact guide and clears it on a new opening', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  const opening = page.getByRole('region', { name: '演练开局' });
+  const panel = page.getByRole('region', { name: '演练任务', exact: true });
+  const roster = page.getByRole('button', { name: '编制', exact: true });
+  await opening.getByRole('button', { name: '排程', exact: true }).click();
+  await opening.getByRole('button', { name: '查看可选排程' }).click();
+  await panel.getByRole('button', { name: '安排任务' }).click();
+  await panel.getByLabel('指定单位').selectOption({ label: 'RED-ONE' });
+  await panel.getByLabel('开始（秒）').fill('10');
+  await panel.getByLabel('结束（秒）').fill('35');
+  await page.getByRole('button', { name: '返回演练指引' }).click();
+  await opening.getByRole('button', { name: '查看可选排程' }).click();
+  await expect(panel.getByLabel('开始（秒）')).toHaveValue('10');
+  await roster.click();
+  await roster.click();
+  await expect(panel.getByLabel('结束（秒）')).toHaveValue('35');
+  await expect(panel.getByLabel('指定单位')).toHaveValue('exercise_red_ship');
+  await roster.click();
+  await page.getByText('更多工具', { exact: true }).click();
+  await page.getByLabel('重置当前想定').click();
+  await page.keyboard.press('Escape');
+  await roster.click();
+  await expect(panel.getByRole('button', { name: '安排任务' })).toBeVisible();
+});
+
 test('opens the full debrief only after the actual result', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: '想定管理' }).click();

@@ -18,22 +18,29 @@ function taskStatus(task: ExerciseTask, assignedUnitAvailable: boolean) {
   return task.criterion.kind === 'observe_marker' ? '等待指定单位的新报告。已有接触不算。' : '等待标志船的交接回执。';
 }
 
-export function ExerciseTaskPanel({ onUnitDetails }: { onUnitDetails: () => void }) {
+export type ExerciseTaskDraft = { unit: string; opens: string; closes: string };
+
+type TaskEditorProps = {
+  draft?: ExerciseTaskDraft;
+  setDraft: (draft?: ExerciseTaskDraft) => void;
+  onUnitDetails: () => void;
+};
+
+export function ExerciseTaskPanel(props: TaskEditorProps) {
   const scenario = useWargameStore((s) => s.currentScenario);
   const objectives = useWargameStore((s) => s.objectives);
   const side = useWargameStore((s) => s.playerSide);
   const visible = useWargameStore((s) => s.playMode === 'command' && !s.campaignState && !s.campaignStageStart);
   const offer = visible ? exerciseTaskOffer(scenario, side, objectives) : undefined;
   if (!offer) return null;
-  return <SeatExerciseTaskPanel key={side} scenario={scenario} onUnitDetails={onUnitDetails} {...offer} />;
+  return <SeatExerciseTaskPanel key={side} scenario={scenario} {...props} {...offer} />;
 }
 
-type PanelProps = NonNullable<ReturnType<typeof exerciseTaskOffer>> & {
+type PanelProps = TaskEditorProps & NonNullable<ReturnType<typeof exerciseTaskOffer>> & {
   scenario: Parameters<typeof exerciseTaskOffer>[0];
-  onUnitDetails: () => void;
 };
 
-function SeatExerciseTaskPanel({ criterion, deadlineTick, scenario, onUnitDetails }: PanelProps) {
+function SeatExerciseTaskPanel({ criterion, deadlineTick, scenario, draft, setDraft, onUnitDetails }: PanelProps) {
   const task = useWargameStore((s) => s.exerciseTask?.criterion.side === criterion.side ? s.exerciseTask : undefined);
   const replay = useWargameStore((s) => !!s.replayPlayer);
   const readOnly = useWargameStore((s) => !!s.replayPlayer || !!s.battleResult);
@@ -41,9 +48,8 @@ function SeatExerciseTaskPanel({ criterion, deadlineTick, scenario, onUnitDetail
     .filter((u) => taskUnitEligible(s, criterion, u)).map(({ id, callsign }) => [id, callsign]))));
   const unitId = task?.assignedUnitId;
   const callsign = useWargameStore((s) => unitId && s.units[unitId]?.side === criterion.side ? s.units[unitId].callsign : undefined);
-  const [draft, setDraft] = useState<{ unit: string; opens: string; closes: string }>();
   const [replacement, setReplacement] = useState('');
-  useEffect(() => { setDraft(undefined); setReplacement(''); }, [scenario]);
+  useEffect(() => { setReplacement(''); }, [scenario]);
   if (!task && readOnly) return null;
 
   const options = Object.entries(units);

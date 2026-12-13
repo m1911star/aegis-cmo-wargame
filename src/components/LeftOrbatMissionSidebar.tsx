@@ -3,7 +3,7 @@ import { Compass, Crosshair, Layers, Radar } from 'lucide-react';
 import { useWargameStore } from '../store/useWargameStore';
 import { cn } from '../lib/utils';
 import { BattleObjectivesPanel } from './BattleObjectivesPanel';
-import { ExerciseTaskPanel } from './ExerciseTaskPanel';
+import { ExerciseTaskPanel, type ExerciseTaskDraft } from './ExerciseTaskPanel';
 import { ContactsListTab } from './sidebar/ContactsListTab';
 import { MapLayersTab } from './sidebar/MapLayersTab';
 import { MissionsTab } from './sidebar/MissionsTab';
@@ -19,13 +19,23 @@ type SidebarProps = {
   onUnitDetails: () => void;
 };
 
-export const LeftOrbatMissionSidebar = React.memo(function LeftOrbatMissionSidebar({ open, ...navigation }: SidebarProps) {
+export const LeftOrbatMissionSidebar = React.memo(function LeftOrbatMissionSidebar({ open, onUnitDetails, ...navigation }: SidebarProps) {
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
-  return open ? <SidebarContents {...navigation} collapsedGroups={collapsedGroups} setCollapsedGroups={setCollapsedGroups} /> : null;
+  const [draft, setDraft] = useState<ExerciseTaskDraft>();
+  const scenario = useWargameStore((s) => s.currentScenario);
+  const side = useWargameStore((s) => s.playerSide);
+  const mode = useWargameStore((s) => s.playMode);
+  React.useEffect(() => { setDraft(undefined); }, [scenario, side, mode]);
+  return open ? (
+    <SidebarContents {...navigation} collapsedGroups={collapsedGroups} setCollapsedGroups={setCollapsedGroups}>
+      <ExerciseTaskPanel onUnitDetails={onUnitDetails} draft={draft} setDraft={setDraft} />
+    </SidebarContents>
+  ) : null;
 });
 
 function SidebarContents({ activeTab, setActiveTab, collapsedGroups, setCollapsedGroups,
-  objectivesExpanded, setObjectivesExpanded, onUnitDetails }: Omit<SidebarProps, 'open'> & {
+  objectivesExpanded, setObjectivesExpanded, children }: Omit<SidebarProps, 'open' | 'onUnitDetails'> & {
+  children: React.ReactNode;
   collapsedGroups: Record<string, boolean>;
   setCollapsedGroups: React.Dispatch<React.SetStateAction<Record<string, boolean>>>;
 }) {
@@ -75,9 +85,7 @@ function SidebarContents({ activeTab, setActiveTab, collapsedGroups, setCollapse
 
       <div className="flex-1 overflow-y-auto p-2.5 space-y-2.5">
         <BattleObjectivesPanel expanded={objectivesExpanded} setExpanded={setObjectivesExpanded} />
-        <div hidden={activeTab !== 'orbat'}>
-          <ExerciseTaskPanel onUnitDetails={onUnitDetails} />
-        </div>
+        <div hidden={activeTab !== 'orbat'}>{children}</div>
         {activeTab === 'orbat' && <OrbatTreeTab collapsedGroups={collapsedGroups} setCollapsedGroups={setCollapsedGroups} />}
         {activeTab === 'contacts' && <ContactsListTab visibleContacts={visibleContacts} />}
         {activeTab === 'missions' && <MissionsTab />}
