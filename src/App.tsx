@@ -1,20 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { shallow } from 'zustand/shallow';
 import { useWargameStore, type WargameStoreState } from './store/useWargameStore';
 import { runSimulationBatch, selectSimulationSession } from './store/simulationBatch';
 import { emitActionFeedback } from './store/actionFeedbackBus';
 import { INFORMATION_EXERCISE } from './scenarios/informationExercise';
-import type { ScenarioDefinition } from './types/wargame';
 import { FIXED_DT_SEC } from './engine/determinism';
 import { TopCommandHeader } from './components/TopCommandHeader';
-import { LeftOrbatMissionSidebar } from './components/LeftOrbatMissionSidebar';
+import { LeftOrbatMissionSidebar, type SidebarTab } from './components/LeftOrbatMissionSidebar';
 import { RightUnitTelemetryInspector } from './components/RightUnitTelemetryInspector';
 import { BottomCombatLogDock } from './components/BottomCombatLogDock';
 import { TacticalModals } from './components/TacticalModals';
 import { TacticalMapCanvas } from './map/TacticalMapCanvas';
 import { RiskEngagementDialog } from './components/FireControlDiagnostics';
 import { TutorialChecklistOverlay } from './components/TutorialChecklistOverlay';
-import { FirstExerciseCard } from './components/FirstExerciseCard';
+import { FirstExerciseCard, type GuidePage, type GuidePanel } from './components/FirstExerciseCard';
 import { ActionFeedbackToast } from './components/ActionFeedbackToast';
 import { ReplayPlayerBar } from './components/ReplayPlayerBar';
 import { BattleResultOverlay, type ExerciseAttempt } from './components/modals/BattleResultOverlay';
@@ -32,17 +32,19 @@ const initialPanels = (): WorkspacePanels => {
 
 const isCompactRouteEditor = (s: WargameStoreState) => isNarrowWorkspace() && s.interactionMode === 'plot_waypoint';
 
-const selectOpeningScenario = (s: WargameStoreState) => (
-  s.currentScenario.id === INFORMATION_EXERCISE.id && s.playMode === 'command' && !s.campaignState &&
-  s.tick === 0 && s.timeScale === 0 && s.pendingSimSeconds === 0 && !s.replayPlayer && !s.battleResult
-) ? s.currentScenario : null;
+const hasExerciseGuide = (s: WargameStoreState) => s.currentScenario.id === INFORMATION_EXERCISE.id &&
+  s.playMode === 'command' && !s.campaignState && !s.campaignStageStart && !s.replayPlayer;
+const isExerciseOpening = (s: WargameStoreState) => hasExerciseGuide(s) &&
+  s.tick === 0 && s.timeScale === 0 && s.pendingSimSeconds === 0 && !s.battleResult;
 
 export default function App() {
   const [panels, setPanels] = useState(initialPanels);
   const [compact, setCompact] = useState(isNarrowWorkspace);
   const [debriefDismissed, setDebriefDismissed] = useState(false);
   const [previousAttempt, setPreviousAttempt] = useState<ExerciseAttempt>();
-  const [dismissedOpening, setDismissedOpening] = useState<ScenarioDefinition | null>(null);
+  const [guidePage, setGuidePage] = useState<GuidePage>('auto');
+  const [activeTab, setActiveTab] = useState<SidebarTab>('orbat');
+  const [objectivesExpanded, setObjectivesExpanded] = useState(false);
   const inspectorRef = useRef<HTMLDivElement>(null);
   const focusInspector = useRef(false);
   const restorePlotFocus = useRef(false);
@@ -54,8 +56,8 @@ export default function App() {
   const compactRouteEditor = compact && plottingRoute;
   // Temporarily reveal the map without changing the user's drawer layout or unit selection.
   const visiblePanels = compactRouteEditor ? MAP_ONLY_PANELS : panels;
-  const openingScenario = useWargameStore(selectOpeningScenario);
-  const showOpening = openingScenario !== null && openingScenario !== dismissedOpening;
+  const exerciseGuide = useWargameStore((s) => hasExerciseGuide(s) && s.interactionMode === 'select');
+  const opening = useWargameStore(isExerciseOpening);
 
   useEffect(() => { void useWargameStore.getState().refreshAutosaveAvailability(); }, []);
 
@@ -91,9 +93,9 @@ export default function App() {
   useEffect(() => useWargameStore.subscribe(
     (s) => [s.selectedContactId ?? s.selectedUnitId, s.playerSide] as const,
     ([selection, side], [, previousSide]) => {
-      if (side !== previousSide && isNarrowWorkspace()) {
-        const opening = selectOpeningScenario(useWargameStore.getState());
-        if (opening && opening !== dismissedOpening) {
+      if (side !== previousSide && isExerciseOpening(useWargameStore.getState()) && guidePage !== 'closed') {
+        setGuidePage('auto');
+        if (isNarrowWorkspace()) {
           setPanels(initialPanels());
           return;
         }
@@ -101,7 +103,7 @@ export default function App() {
       if (selection) openInspector();
     },
     { equalityFn: shallow },
-  ), [openInspector, dismissedOpening]);
+  ), [openInspector, guidePage]);
 
   useEffect(() => {
     if (compactRouteEditor) {
@@ -117,7 +119,7 @@ export default function App() {
 
   useEffect(() => useWargameStore.subscribe(
     (s) => s.currentScenario,
-    () => setPanels(initialPanels())
+    () => { setPanels(initialPanels()); setGuidePage('auto'); }
   ), []);
 
   const timeScale = useWargameStore((s) => s.timeScale);
@@ -262,6 +264,22 @@ export default function App() {
     setPanels(({ order, inspector }) => ({ order: (inspector || !isNarrowWorkspace()) && order, inspector: !inspector }));
   }, []);
 
+  const backToGuide = compact && exerciseGuide && guidePage !== 'closed' && (opening || guidePage !== 'auto') && (
+    <button className="guide-return" type="button" onClick={() => {
+      flushSync(() => setPanels(MAP_ONLY_PANELS));
+      document.querySelector<HTMLButtonElement>('.exercise-step-nav [aria-current="step"]')?.focus();
+    }}>返回演练指引</button>
+  );
+
+  const openGuidePanel = (panel: GuidePanel) => {
+    flushSync(() => {
+      if (panel === 'exercise-scheduling') setActiveTab('orbat');
+      else setObjectivesExpanded(true);
+      setPanels(({ inspector }) => ({ order: true, inspector: !isNarrowWorkspace() && inspector }));
+    });
+    document.getElementById(panel)?.focus();
+  };
+
   return (
     <div className="app-shell bg-[#050811] text-slate-100 select-none">
       {/* 顶栏：半实时推演时钟、想定切换、视角迷雾与工具入口 */}
@@ -279,16 +297,16 @@ export default function App() {
       {/* 中间主体区：100%全屏 WebGL 态势地图为底，左右侧栏以半透明悬浮抽屉展开 */}
       <div className="workspace">
         <div id="order-panel" className="workspace-pane order-pane" hidden={!visiblePanels.order}>
-          <LeftOrbatMissionSidebar open={visiblePanels.order} onUnitDetails={openFocusedInspector} />
+          <LeftOrbatMissionSidebar open={visiblePanels.order} onUnitDetails={openFocusedInspector}
+            {...{ activeTab, setActiveTab, objectivesExpanded, setObjectivesExpanded }} />
+          {visiblePanels.order && backToGuide}
         </div>
         <main className="workspace-map-stage" data-left-open={visiblePanels.order} data-right-open={visiblePanels.inspector}>
           <TacticalMapCanvas leftOpen={visiblePanels.order} rightOpen={visiblePanels.inspector} compact={compact} />
           <TutorialChecklistOverlay leftOpen={visiblePanels.order} />
-          {showOpening && !compactRouteEditor && !(compact && (panels.order || panels.inspector)) && (
-            <FirstExerciseCard
-              onDismiss={() => setDismissedOpening(openingScenario)}
-              onContactOpened={openFocusedInspector}
-            />
+          {exerciseGuide && !(compact && (panels.order || panels.inspector)) && (
+            <FirstExerciseCard page={guidePage} opening={opening} onNavigate={setGuidePage}
+              onPanel={openGuidePanel} onContactOpened={openFocusedInspector} />
           )}
         </main>
         <div
@@ -301,6 +319,7 @@ export default function App() {
           hidden={!visiblePanels.inspector}
         >
           <RightUnitTelemetryInspector open={visiblePanels.inspector} />
+          {visiblePanels.inspector && backToGuide}
         </div>
       </div>
       <DraggableTacviewViewport />

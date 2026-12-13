@@ -9,35 +9,25 @@ import { MapLayersTab } from './sidebar/MapLayersTab';
 import { MissionsTab } from './sidebar/MissionsTab';
 import { OrbatTreeTab } from './sidebar/OrbatTreeTab';
 
-type SidebarProps = { open: boolean; onUnitDetails: () => void };
-type SidebarTab = 'orbat' | 'contacts' | 'missions' | 'layers';
-
-export const LeftOrbatMissionSidebar = React.memo(function LeftOrbatMissionSidebar({ open, onUnitDetails }: SidebarProps) {
-  // Keep the lightweight preferences, but unmount the subscribed drawer contents when hidden.
-  const [activeTab, setActiveTab] = useState<SidebarTab>('orbat');
-  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
-  const [objectivesExpanded, setObjectivesExpanded] = useState(false);
-
-  return open ? <SidebarContents
-    activeTab={activeTab}
-    setActiveTab={setActiveTab}
-    collapsedGroups={collapsedGroups}
-    setCollapsedGroups={setCollapsedGroups}
-    objectivesExpanded={objectivesExpanded}
-    setObjectivesExpanded={setObjectivesExpanded}
-    onUnitDetails={onUnitDetails}
-  /> : null;
-});
-
-function SidebarContents({ activeTab, setActiveTab, collapsedGroups, setCollapsedGroups,
-  objectivesExpanded, setObjectivesExpanded, onUnitDetails }: {
+export type SidebarTab = 'orbat' | 'contacts' | 'missions' | 'layers';
+type SidebarProps = {
+  open: boolean;
   activeTab: SidebarTab;
   setActiveTab: (tab: SidebarTab) => void;
-  collapsedGroups: Record<string, boolean>;
-  setCollapsedGroups: React.Dispatch<React.SetStateAction<Record<string, boolean>>>;
   objectivesExpanded: boolean;
   setObjectivesExpanded: React.Dispatch<React.SetStateAction<boolean>>;
   onUnitDetails: () => void;
+};
+
+export const LeftOrbatMissionSidebar = React.memo(function LeftOrbatMissionSidebar({ open, ...navigation }: SidebarProps) {
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
+  return open ? <SidebarContents {...navigation} collapsedGroups={collapsedGroups} setCollapsedGroups={setCollapsedGroups} /> : null;
+});
+
+function SidebarContents({ activeTab, setActiveTab, collapsedGroups, setCollapsedGroups,
+  objectivesExpanded, setObjectivesExpanded, onUnitDetails }: Omit<SidebarProps, 'open'> & {
+  collapsedGroups: Record<string, boolean>;
+  setCollapsedGroups: React.Dispatch<React.SetStateAction<Record<string, boolean>>>;
 }) {
   const contacts = useWargameStore((s) => s.contacts);
   const activePerspective = useWargameStore((s) => s.activePerspective);
@@ -85,7 +75,9 @@ function SidebarContents({ activeTab, setActiveTab, collapsedGroups, setCollapse
 
       <div className="flex-1 overflow-y-auto p-2.5 space-y-2.5">
         <BattleObjectivesPanel expanded={objectivesExpanded} setExpanded={setObjectivesExpanded} />
-        <ExerciseTaskPanel onUnitDetails={onUnitDetails} />
+        <div hidden={activeTab !== 'orbat'}>
+          <ExerciseTaskPanel onUnitDetails={onUnitDetails} />
+        </div>
         {activeTab === 'orbat' && <OrbatTreeTab collapsedGroups={collapsedGroups} setCollapsedGroups={setCollapsedGroups} />}
         {activeTab === 'contacts' && <ContactsListTab visibleContacts={visibleContacts} />}
         {activeTab === 'missions' && <MissionsTab />}

@@ -51,14 +51,15 @@ function SeatExerciseTaskPanel({ criterion, deadlineTick, scenario, onUnitDetail
   const assignedUnitAvailable = !!unitId && Object.hasOwn(units, unitId);
   const title = exerciseTaskTitle[criterion.kind];
   return (
-    <section aria-label="演练任务" className="space-y-2 rounded-lg border border-border bg-card/90 px-2.5 py-2 text-xs">
+    <section id="exercise-scheduling" tabIndex={-1} aria-label="演练任务" className="space-y-2 rounded-lg border border-border bg-card/90 px-2.5 py-2 text-xs">
       <div className="flex items-center justify-between gap-2">
-        <h2 className="font-semibold">演练任务</h2>
+        <h2 className="font-semibold">演练任务 <span className="ml-1 rounded bg-slate-700/50 px-1 py-0.5 text-[10px] font-normal text-slate-300">可选 · 不计分</span></h2>
         {!task && !draft && options.length > 0 && <Button size="xs" variant="outline" onClick={() => {
           setDraft({ unit: options.length === 1 ? options[0][0] : '', opens: '', closes: String(deadlineTick * FIXED_DT_SEC) });
         }}>安排任务</Button>}
         {task && <span className={task.phase === 'completed' ? 'text-emerald-300' : 'text-cyan-300'}>{exerciseTaskPhase[task.phase]}</span>}
       </div>
+      <p className="text-[11px] leading-relaxed text-muted-foreground">只记录时段内的{criterion.kind === 'observe_marker' ? '新报告' : '交接回执'}。不排程也能完成目标。</p>
       {!task && options.length === 0 && <p className="text-muted-foreground">本席位没有可用的任务单位。</p>}
       {!task && draft && <form className="space-y-2" onSubmit={(event) => {
         event.preventDefault();
@@ -67,7 +68,7 @@ function SeatExerciseTaskPanel({ criterion, deadlineTick, scenario, onUnitDetail
         state.planExerciseTask(draft.unit, opensAtTick, Number(draft.closes) / FIXED_DT_SEC);
         if (useWargameStore.getState().exerciseTask) setDraft(undefined);
       }}>
-        <p>{title} <span className="text-muted-foreground">· 不计分</span></p>
+        <p>{title}</p>
         <label className="block">指定单位
           <select className={fieldClass} value={draft.unit} onChange={(e) => setDraft({ ...draft, unit: e.target.value })}>
             <option value="" disabled>选择本方单位</option>
@@ -81,6 +82,7 @@ function SeatExerciseTaskPanel({ criterion, deadlineTick, scenario, onUnitDetail
             step={FIXED_DT_SEC} value={draft.closes} onChange={(e) => setDraft({ ...draft, closes: e.target.value })} /></label>
         </div>
         <p className="text-muted-foreground">从演练开始计时，含结束时刻。开始留空则在确认时生效。</p>
+        <p className="text-amber-200">确认后本局将锁定席位和模式。</p>
         <div className="flex flex-wrap gap-1">
           <Button size="sm" type="submit" disabled={!Object.hasOwn(units, draft.unit)}>确认排程</Button>
           <Button size="sm" variant="ghost" onClick={() => setDraft(undefined)}>取消</Button>

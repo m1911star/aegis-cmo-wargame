@@ -2,7 +2,9 @@ import { memo, useMemo, type Dispatch, type SetStateAction } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { evaluateAreaControlStatus, type AreaControlState } from '../engine/objectives';
-import type { ObjectiveProgress, ScenarioObjective } from '../types/wargame';
+import type { ScenarioObjective } from '../types/wargame';
+import { objectiveCondition, objectiveStatusLabel, visibleObjectiveStatus, type VisibleObjectiveStatus } from '../ui/objectivePresentation';
+import { INFORMATION_EXERCISE } from '../scenarios/informationExercise';
 import { useWargameStore } from '../store/useWargameStore';
 import { Progress } from './ui/progress';
 
@@ -13,19 +15,13 @@ const OUTCOME_LABELS = {
   draw: '未分胜负',
 };
 
-type VisibleStatus = ObjectiveProgress[string] | 'unconfirmed';
-
-const STATUS_LABELS: Record<VisibleStatus, string> = {
-  achieved: '已达成', failed: '未达成', pending: '进行中', unconfirmed: '待确认',
-};
-
 const CONTROL_LABELS: Record<AreaControlState, string> = {
   uncontested: '己方稳固控制', suppressing: '优势兵力压制中 (0.5x)', contested: '敌我胶着争夺',
   overwhelmed: '遭敌优势兵力压制', vacant: '待推进进驻',
 };
 
 function AreaControlDetails({ objective, status, ended }: {
-  objective: ScenarioObjective; status: VisibleStatus; ended: boolean;
+  objective: ScenarioObjective; status: VisibleObjectiveStatus; ended: boolean;
 }) {
   const area = useWargameStore(useShallow((s) => {
     if (status === 'unconfirmed') {
@@ -70,7 +66,7 @@ export const BattleObjectivesPanel = memo(function BattleObjectivesPanel({ expan
   const reveal = playMode === 'sandbox' || !!result;
   const objectives = useMemo(() => allObjectives.filter((objective) => objective.side === side).map((objective) => ({
     objective,
-    status: !reveal && objective.type === 'control_area' ? 'unconfirmed' as const : progress[objective.id] ?? 'pending',
+    status: visibleObjectiveStatus(objective, progress, reveal),
   })), [allObjectives, side, progress, reveal]);
   const achievedCount = objectives.filter(({ status }) => status === 'achieved').length;
   const outcome = result?.outcomes[side === 'BLUE' ? 'BLUE' : 'RED'];
@@ -82,12 +78,12 @@ export const BattleObjectivesPanel = memo(function BattleObjectivesPanel({ expan
   const nextRequired = objectives.find(({ objective, status }) => objective.required && (status === 'pending' || status === 'unconfirmed'));
 
   return (
-    <section className="p-2.5 rounded-lg border border-border bg-card/90 text-xs space-y-2 shadow-xs" aria-label="任务目标">
+    <section id="battle-objectives" tabIndex={-1} className="p-2.5 rounded-lg border border-border bg-card/90 text-xs space-y-2 shadow-xs" aria-label="任务目标">
       <button
         type="button"
         onClick={() => setExpanded((prev) => !prev)}
         aria-expanded={showDetails}
-        className="w-full flex items-center justify-between gap-2 text-left cursor-pointer"
+        className="w-full grid grid-cols-[1fr_auto] items-center gap-2 text-left cursor-pointer"
       >
         <span className="font-semibold text-foreground flex items-center gap-1.5">
           {showDetails ? <ChevronDown className="w-3.5 h-3.5 text-primary" /> : <ChevronRight className="w-3.5 h-3.5 text-muted-foreground" />}
@@ -98,10 +94,13 @@ export const BattleObjectivesPanel = memo(function BattleObjectivesPanel({ expan
             {Math.floor(remaining / 60)}:{Math.floor(remaining % 60).toString().padStart(2, '0')}
           </span>
         )}
+        {!showDetails && nextRequired && <span className="col-span-2 font-medium leading-relaxed text-foreground">
+          <span className="text-sky-200">{nextRequired.status === 'unconfirmed' ? '待确认主要目标' : '待完成主要目标'}</span> · {nextRequired.objective.title}
+        </span>}
+        {!showDetails && !nextRequired && objectives.some(({ objective }) => objective.required) && (
+          <span className="col-span-2 text-[11px] text-muted-foreground">主要目标已判定，展开查看各项目标。</span>
+        )}
       </button>
-      {!showDetails && nextRequired && <p className="text-[11px] text-muted-foreground">
-        {nextRequired.status === 'unconfirmed' ? '待确认主要目标' : '待完成主要目标'} · {nextRequired.objective.title}
-      </p>}
       {showDetails && (
         <div className="space-y-2 pt-1">
           {!objectives.length && (
@@ -113,13 +112,15 @@ export const BattleObjectivesPanel = memo(function BattleObjectivesPanel({ expan
             <div key={objective.id} className="border-t border-border pt-2">
               <span className={status === 'achieved' ? 'text-emerald-300 font-medium'
                 : status === 'failed' ? 'text-rose-300 font-medium' : 'text-foreground font-medium'}>
-                {STATUS_LABELS[status]} · {objective.title}
+                {objectiveStatusLabel[status]} · {objective.title}
               </span>
               <div className="text-[11px] text-muted-foreground mt-0.5">
                 {objective.required ? '主要目标' : '次要目标'} · {objective.points} 分
+                {scenario.id === INFORMATION_EXERCISE.id && (objective.required ? ' · 决定胜负' : ' · 额外加分')}
                 {objective.criticalFailure ? ' · 损失将终止任务' : ''}
                 {objective.type === 'control_area' && <AreaControlDetails objective={objective} status={status} ended={!!result} />}
               </div>
+              <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">{objectiveCondition(objective, reveal)}</p>
             </div>
           ))}
           {result && (
