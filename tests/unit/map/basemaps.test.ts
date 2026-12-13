@@ -28,7 +28,7 @@ function harness(fetcher: typeof fetch, timeout = 1000) {
 const fakeFetch = (fn: (input: unknown, init?: RequestInit) => Promise<Response>) => fn as typeof fetch;
 
 describe('Real geographic basemaps', () => {
-  test('defaults to the no-key real geographic style, not a schematic or mislabeled satellite layer', () => {
+  test('defaults to the no-key online style with an explicitly labelled local alternative', () => {
     expect(DEFAULT_BASEMAP).toBe('geographic');
     expect(BASEMAP_PRESETS.geographic.styleUrl).toBe('https://tiles.openfreemap.org/styles/liberty');
     expect(BASEMAP_PRESETS.dark.styleUrl).toBe('https://tiles.openfreemap.org/styles/dark');
@@ -42,7 +42,7 @@ describe('Real geographic basemaps', () => {
     expect(prepared.glyphs).toEqual(input.glyphs);
     expect(prepared.layers).toEqual(input.layers);
     for (const key of ['center', 'zoom', 'pitch', 'bearing']) expect(prepared).not.toHaveProperty(key);
-    expect(prepared.sources).not.toHaveProperty('procedural-land');
+    expect(prepared.sources).not.toHaveProperty('natural-earth');
     expect(input).toEqual(before);
   });
 
@@ -51,11 +51,16 @@ describe('Real geographic basemaps', () => {
     expect(() => prepareOnlineStyle(input)).toThrow();
   });
 
-  test('explicit offline fallback needs no tile, glyph or sprite network requests', () => {
+  test('offline mode uses only packaged geography and a local grid, without a tile index, fonts or sprites', () => {
     const offline = createOfflineBasemap();
     expect(offline.glyphs).toBeUndefined(); expect(offline.sprite).toBeUndefined();
-    expect(Object.values(offline.sources).every((source) => source.type === 'geojson' && typeof source.data === 'object')).toBe(true);
-    expect(offline.layers.some((layer) => layer.id === 'procedural-land-fill')).toBe(true);
+    expect(Object.keys(offline.sources)).toEqual(['natural-earth', 'offline-grid']);
+    expect(offline.sources['natural-earth']).toMatchObject({
+      type: 'vector', tiles: ['/natural-earth/{z}/{x}/{y}.pbf'], minzoom: 2, maxzoom: 2,
+    });
+    expect(offline.sources['natural-earth']).not.toHaveProperty('url');
+    expect(offline.sources['offline-grid']).toMatchObject({ type: 'geojson', data: { type: 'FeatureCollection' } });
+    expect(offline.layers.map((layer) => layer.id)).toContain('offline-land');
   });
 
   test('missing place dots get a neutral geographic marker, never a military symbol', () => {
@@ -122,13 +127,13 @@ describe('Loading, failure and lifecycle', () => {
     expect(reloads).toEqual([false, true, false]);
   });
 
-  test('HTTP failure explicitly reports a local schematic fallback; retry can recover', async () => {
+  test('HTTP failure explicitly reports the Natural Earth fallback and retry can recover', async () => {
     let calls = 0;
     const h = harness(fakeFetch(async () => ++calls === 1 ? new Response('', { status: 503 }) : Response.json(style())));
     await h.loader.select('geographic');
     expect(h.loader.state.status).toBe('error'); expect(h.loader.state.active).toBe('offline');
-    expect(h.loader.state.message).toContain('离线示意');
-    expect(h.applied[0].sources).toHaveProperty('procedural-land');
+    expect(h.loader.state.message).toContain('Natural Earth');
+    expect(h.applied[0].sources).toHaveProperty('natural-earth');
     await h.loader.select('geographic', true); h.loader.markReady();
     expect(h.loader.state.status).toBe('online'); expect(calls).toBe(2);
   });
@@ -155,7 +160,7 @@ describe('Loading, failure and lifecycle', () => {
     await h.loader.select('offline');
     resolve(Response.json(style())); await pending;
     expect(h.loader.state.status).toBe('offline'); expect(h.applied.length).toBe(1);
-    expect(h.applied[0].sources).toHaveProperty('procedural-land');
+    expect(h.applied[0].sources).toHaveProperty('natural-earth');
   });
 
   test('unmount aborts work without applying styles or publishing state afterward', async () => {
@@ -210,7 +215,7 @@ test('style diffs keep a single offline backdrop below the live overlays until f
   expect(restored).toEqual(previous);
   const visible = mergeBasemapStyle({ ...online, sources: { ...online.sources, 'units-source': previous.sources['units-source'] },
     layers: [online.layers[0], previous.layers.at(-1)!] }, style('dark'), offline);
-  expect(visible.sources).not.toHaveProperty('procedural-land');
+  expect(visible.sources).not.toHaveProperty('natural-earth');
   expect(visible.layers.map((layer) => layer.id)).toEqual(['water', 'units-symbol-layer']);
 });
 

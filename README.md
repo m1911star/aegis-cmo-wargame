@@ -96,7 +96,7 @@ bun run preview
 ```text
 src/
 ├── components/              # 指挥 HUD、侧栏、遥测、日志与弹窗
-├── map/                     # MapLibre 生命周期、纯函数战术投影、底图和离线示意图
+├── map/                     # MapLibre 生命周期、纯函数战术投影、在线和本地地理底图
 ├── store/                   # Zustand 指挥、UI 与仿真状态
 ├── scenarios/               # 内置想定、编译和导入导出
 ├── db/                      # 传感器、武器、挂载与平台数据库
@@ -151,15 +151,14 @@ Sensor → Weapon → Loadout → Platform
 
 ## 地图与外部数据
 
-默认在线底图来自 [OpenFreeMap](https://openfreemap.org/)，基础数据来自 OpenStreetMap。项目保留相应署名，并提供深色样式和完全本地的离线示意图。
+启动时先显示本地 [Natural Earth](https://www.naturalearthdata.com/) 全球海陆轮廓和湖泊。默认的在线地理图和深色地理图使用 [OpenFreeMap](https://openfreemap.org/) 提供的 OpenStreetMap 数据。在线瓦片就绪后显示更精细的海岸线、岛屿和城市，放大时按样式和缩放级别逐步显示道路和地名。
 
-- 在线服务当前不需要 API Key，但不保证持续可用。
-- 加载失败或超时会提示并回退到离线示意图。
-- 项目不会批量下载或离线缓存第三方瓦片。
+- 在线服务当前不需要 API Key。加载失败或超时会提示并保留本地底图，可以重试或在“包线图层”中选择“离线地理图”。
+- 离线地理图使用随应用发布的低分辨率数据，局部小岛可能省略，放大后不会增加细节。项目不批量下载或离线缓存第三方在线瓦片。
 - 切换底图不会重置战场或改变仿真 Tick。
-- 仿真只使用想定内版本化的简化海陆禁区、高地海拔视线遮挡（`elevationM`）和浅/深海声学区；在线瓦片不参与裁决。当前不包含全球高精度 DEM 高程栅格或全球水深数据库。
+- 仿真只使用想定内版本化的简化海陆禁区、高地海拔视线遮挡（`elevationM`）和浅/深海声学区。在线和本地底图均只用于显示，当前不包含全球高精度 DEM 高程栅格或全球水深数据库。
 
-底图配置位于 `src/map/basemaps.ts`。
+本地瓦片由 [Natural Earth v5.1.2](https://github.com/nvkelso/natural-earth-vector/tree/v5.1.2/geojson) 的 `ne_50m_land` 和 `ne_50m_lakes` 生成，比例尺为 1∶5000 万，数据属于[公有领域](https://www.naturalearthdata.com/about/terms-of-use/)。`public/natural-earth/` 中的矢量瓦片随代码提交，日常构建无需联网获取地理数据。维护时可运行 `bun run generate:basemap` 下载并校验上游文件，重新生成这一层瓦片。
 
 ## 测试与质量门禁
 

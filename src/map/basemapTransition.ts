@@ -1,6 +1,7 @@
 import type { Map, Source, StyleSpecification, VectorTileSource } from 'maplibre-gl';
 import { installPanPrefetch } from './panPrefetch';
 import { BasemapLoader, type BasemapState } from './basemaps';
+import { OFFLINE_SOURCE } from './offlineBasemap';
 import { TACTICAL_SOURCE_IDS } from './tacticalLayers';
 
 // Keep the live overlays above both backgrounds. MapLibre can then diff the style
@@ -13,7 +14,7 @@ export function mergeBasemapStyle(
   if (!previous) return next;
   const sources = { ...next.sources };
   const layers = [...next.layers];
-  if (previous.sources['procedural-land'] && !next.sources['procedural-land']) {
+  if (previous.sources[OFFLINE_SOURCE] && !next.sources[OFFLINE_SOURCE]) {
     Object.assign(sources, offline.sources);
     layers.push(...offline.layers);
   }
@@ -42,7 +43,7 @@ export function createMapBasemapLoader(map: Map, offline: StyleSpecification, on
     applyStyle(style, reload) {
       // The optional hillshade raster can finish before the actual geography.
       const ids = Object.keys(style.sources);
-      primarySource = style.sources['procedural-land'] ? undefined
+      primarySource = style.sources[OFFLINE_SOURCE] ? undefined
         : ids.find((id) => style.sources[id].type === 'vector') ?? ids[0];
       map.setStyle(style, {
         diff: !reload,
@@ -56,7 +57,7 @@ export function createMapBasemapLoader(map: Map, offline: StyleSpecification, on
       }
     },
     onTilesReady() {
-      if (!map.getSource('procedural-land')) return;
+      if (!map.getSource(OFFLINE_SOURCE)) return;
       for (const layer of offline.layers) map.removeLayer(layer.id);
       for (const id of Object.keys(offline.sources)) map.removeSource(id);
     },

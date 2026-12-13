@@ -10,7 +10,7 @@ export const BASEMAP_PRESETS: Record<BasemapMode, { label: string; description: 
     styleUrl: 'https://tiles.openfreemap.org/styles/liberty' },
   dark: { label: '深色地理图', description: '同样的真实地理数据，深色指挥台配色',
     styleUrl: 'https://tiles.openfreemap.org/styles/dark' },
-  offline: { label: '离线示意图', description: '本地简化海岸线，仅用于离线演示，不是真实地图' },
+  offline: { label: '离线地理图', description: 'Natural Earth 全球海岸线与湖泊，比例尺 1∶5000 万，不含道路和地名' },
 };
 
 export interface BasemapState {
@@ -108,7 +108,7 @@ export class BasemapLoader {
     this.stopPending();
     this.baseSourceIds = [];
     this.update({ requested: mode, active: 'offline', status: 'error',
-      message: '真实地图加载失败，当前为离线示意图。请检查网络后重试；推演仍可继续。' });
+      message: '在线底图加载失败，已显示本地 Natural Earth 地理图。可继续推演或重试。' });
     if (!this.appliedOffline) {
       this.appliedOffline = true;
       this.options.applyStyle(createOfflineBasemap());
@@ -176,7 +176,7 @@ export class BasemapLoader {
   reportResourceError(sourceId?: string) {
     if (this.disposed || !sourceId || !this.baseSourceIds.includes(sourceId) || this.current.status === 'degraded') return;
     this.update({ ...this.current, status: 'degraded',
-      message: '部分真实地图数据未能加载。可重试或切换离线示意图。' });
+      message: '部分在线地图数据未能加载。可重试或切换至离线地理图。' });
   }
 
   dispose() {

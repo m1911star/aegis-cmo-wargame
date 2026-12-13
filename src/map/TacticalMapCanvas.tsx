@@ -719,7 +719,7 @@ export const TacticalMapCanvas = React.memo(function TacticalMapCanvas({
           role="status"
           className={`text-[10px] ${basemapState.status === 'error' || basemapState.status === 'degraded' ? 'text-amber-300' : 'text-slate-400'}`}
           title={basemapState.message ?? (basemapState.status === 'loading' && basemapState.active === 'offline'
-            ? '正在加载地理数据，暂时显示离线示意图' : BASEMAP_PRESETS[basemapMode].label)}
+            ? '正在显示本地 Natural Earth 地理图，在线细节加载中' : BASEMAP_PRESETS[basemapMode].label)}
         >
           {basemapState.status === 'loading' ? '底图加载中…' : basemapState.active === 'offline' ? '离线底图' : 'OSM底图'}
         </span>

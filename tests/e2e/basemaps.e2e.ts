@@ -32,23 +32,38 @@ async function mockBasemap(page: Page, tileResponse: (zoom: number) => Promise<n
   });
   await page.goto('/');
   const status = page.locator('.basemap-controls [role=status]');
-  const schematic = page.locator('.tactical-scanlines');
+  const localMap = page.locator('.maplibregl-ctrl-attrib').getByText('Natural Earth', { exact: true });
   await expect.poll(() => counts.tiles).toBeGreaterThan(0);
-  return { status, schematic, counts, errors };
+  return { status, localMap, counts, errors };
 }
+
+test('the opening view uses just its local world tile when external services are unreachable', async ({ page }) => {
+  const localTiles: string[] = [];
+  page.on('response', (response) => {
+    const { pathname } = new URL(response.url());
+    if (pathname.startsWith('/natural-earth/') && response.ok()) localTiles.push(pathname);
+  });
+  await page.route('https://**/*', (route) => route.abort());
+  await page.goto('/');
+  const status = page.locator('.basemap-controls [role=status]');
+  await expect(status).toHaveText('离线底图');
+  await expect(status).toHaveAttribute('title', /Natural Earth/);
+  await expect(page.locator('.maplibregl-ctrl-attrib')).toContainText('Natural Earth');
+  await expect.poll(() => localTiles).toEqual(['/natural-earth/2/3/1.pbf']);
+});
 
 test('keeps the local map during a slow tile load and reuses vector tiles across themes', async ({ page }) => {
   let release!: (status: number) => void;
   const pending = new Promise<number>((resolve) => { release = resolve; });
-  const { status, schematic, counts, errors } = await mockBasemap(page, () => pending);
+  const { status, localMap, counts, errors } = await mockBasemap(page, () => pending);
   await expect(status).toContainText('加载中');
-  await expect(schematic).toBeVisible();
+  await expect(localMap).toBeVisible();
   await page.getByRole('button', { name: '包线图层', exact: true }).click();
   const basemap = page.getByLabel('地理底图');
   await expect(basemap).toBeEnabled();
   release(200);
   await expect(status).toHaveText('OSM底图');
-  await expect(schematic).toHaveCount(0);
+  await expect(localMap).toHaveCount(0);
   const initialRequests = counts.tiles;
   const themes = counts.themes;
   await basemap.selectOption('dark');
@@ -59,7 +74,7 @@ test('keeps the local map during a slow tile load and reuses vector tiles across
   expect(counts.indexes).toBe(1);
   await basemap.selectOption('offline');
   await expect(status).toHaveText('离线底图');
-  await expect(schematic).toBeVisible();
+  await expect(localMap).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -70,7 +85,7 @@ test('shows lower-resolution tiles while a zoomed view is still downloading', as
   const detail = new Promise<number>((resolve) => { detailReady = resolve; });
   let openingZoom: number | undefined;
   let requestedDetail = false;
-  const { status, schematic } = await mockBasemap(page, (zoom) => {
+  const { status, localMap } = await mockBasemap(page, (zoom) => {
     openingZoom ??= zoom;
     if (zoom <= openingZoom) return coarse;
     requestedDetail = true;
@@ -80,7 +95,7 @@ test('shows lower-resolution tiles while a zoomed view is still downloading', as
   await expect.poll(() => requestedDetail).toBe(true);
   coarseReady(200);
   await expect(status).toHaveText('OSM底图');
-  await expect(schematic).toHaveCount(0);
+  await expect(localMap).toHaveCount(0);
   detailReady(200);
 });
 
@@ -112,18 +127,18 @@ test('a deliberate drag hints at most two nearby tiles, respecting the data save
   expect(errors).toEqual([]);
 });
 
-test('a failed tile source leaves the schematic usable until a successful retry', async ({ page }) => {
+test('a failed tile source leaves the local map usable until a successful retry', async ({ page }) => {
   let response = 503;
-  const { status, schematic, counts, errors } = await mockBasemap(page, async () => response);
+  const { status, localMap, counts, errors } = await mockBasemap(page, async () => response);
   const retry = page.locator('.basemap-controls').getByRole('button', { name: '重试' });
   await expect(retry).toBeVisible();
   await expect(status).toHaveText('离线底图');
-  await expect(schematic).toBeVisible();
+  await expect(localMap).toBeVisible();
   const failedRequests = counts.tiles;
   response = 200;
   await retry.click();
   await expect(status).toHaveText('OSM底图');
-  await expect(schematic).toHaveCount(0);
+  await expect(localMap).toHaveCount(0);
   await expect(retry).toHaveCount(0);
   expect(counts.tiles).toBeGreaterThan(failedRequests);
   expect(errors).toEqual([]);

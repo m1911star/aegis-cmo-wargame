@@ -1,78 +1,62 @@
 import type { StyleSpecification } from 'maplibre-gl';
-import { buildProceduralTheaterGeoJSON } from './proceduralTheaterGeo';
+
+export const OFFLINE_SOURCE = 'natural-earth';
+const ocean = '#081827';
+
+// Keep the graticule in geographic coordinates even when zooming past the local tile resolution.
+function graticule(): GeoJSON.FeatureCollection<GeoJSON.MultiLineString> {
+  const major: GeoJSON.Position[][] = [];
+  const minor: GeoJSON.Position[][] = [];
+  for (let lon = -180; lon < 180; lon++) {
+    (lon % 5 === 0 ? major : minor).push([[lon, -85.051129], [lon, 85.051129]]);
+  }
+  for (let lat = -85; lat <= 85; lat++) {
+    (lat % 5 === 0 ? major : minor).push([[-180, lat], [180, lat]]);
+  }
+  return {
+    type: 'FeatureCollection',
+    features: [major, minor].map((coordinates) => ({
+      type: 'Feature', properties: { major: coordinates === major },
+      geometry: { type: 'MultiLineString', coordinates },
+    })),
+  };
+}
 
 export function createOfflineBasemap(): StyleSpecification {
-  const proceduralGeo = buildProceduralTheaterGeoJSON();
   return {
     version: 8,
     sources: {
-      'procedural-land': {
-        type: 'geojson',
-        data: proceduralGeo.landPolygons,
+      [OFFLINE_SOURCE]: {
+        type: 'vector',
+        // The app starts at zoom 2 or above. Reuse the same small local tiles at all closer scales.
+        tiles: [`${globalThis.location?.origin ?? ''}/natural-earth/{z}/{x}/{y}.pbf`],
+        minzoom: 2, maxzoom: 2,
+        attribution: '<a href="https://www.naturalearthdata.com/" target="_blank">Natural Earth</a>',
       },
-      'procedural-grid': {
-        type: 'geojson',
-        data: proceduralGeo.gridLines,
-      },
-      'procedural-zones': {
-        type: 'geojson',
-        data: proceduralGeo.tacticalZones,
-      },
+      'offline-grid': { type: 'geojson', data: graticule() },
     },
     layers: [
+      { id: 'offline-ocean', type: 'background', paint: { 'background-color': ocean } },
       {
-        id: 'background-ocean',
-        type: 'background',
-        paint: {
-          'background-color': '#040914',
-        },
+        id: 'offline-land', type: 'fill', source: OFFLINE_SOURCE, 'source-layer': 'land',
+        paint: { 'fill-color': '#233f49' },
       },
       {
-        id: 'procedural-land-fill',
-        type: 'fill',
-        source: 'procedural-land',
-        paint: {
-          'fill-color': '#0c192c',
-          'fill-opacity': 0.55,
-        },
+        id: 'offline-coastline', type: 'line', source: OFFLINE_SOURCE, 'source-layer': 'land',
+        layout: { 'line-join': 'round' },
+        paint: { 'line-color': '#598e9d', 'line-width': 1.2 },
       },
       {
-        id: 'procedural-land-outline',
-        type: 'line',
-        source: 'procedural-land',
-        paint: {
-          'line-color': '#1e4268',
-          'line-width': 1.4,
-          'line-opacity': 0.85,
-        },
+        id: 'offline-lakes', type: 'fill', source: OFFLINE_SOURCE, 'source-layer': 'lakes',
+        paint: { 'fill-color': ocean, 'fill-outline-color': '#477481' },
       },
       {
-        id: 'procedural-grid-lines',
-        type: 'line',
-        source: 'procedural-grid',
+        id: 'offline-grid-lines', type: 'line', source: 'offline-grid',
         paint: {
-          'line-color': [
-            'case',
-            ['boolean', ['get', 'isMajor'], false],
-            'rgba(34, 211, 238, 0.16)',
-            'rgba(34, 211, 238, 0.06)',
-          ],
-          'line-width': [
-            'case',
-            ['boolean', ['get', 'isMajor'], false],
-            1.0,
-            0.5,
-          ],
-        },
-      },
-      {
-        id: 'procedural-island-chain-line',
-        type: 'line',
-        source: 'procedural-zones',
-        paint: {
-          'line-color': 'rgba(245, 158, 11, 0.28)',
-          'line-width': 1.5,
-          'line-dasharray': [6, 4],
+          'line-color': '#67e8f9',
+          'line-opacity': ['interpolate', ['linear'], ['zoom'],
+            3, ['case', ['get', 'major'], 0.09, 0],
+            6, ['case', ['get', 'major'], 0.16, 0.06]],
         },
       },
     ],
