@@ -162,6 +162,30 @@ describe('Loading, failure and lifecycle', () => {
     expect(h.applied[0].sources).toHaveProperty('natural-earth');
   });
 
+  test('a fetched sprite style waiting for local markers respects a newer offline selection', async () => {
+    let rendered!: () => void;
+    const initialRender = new Promise<void>((resolve) => { rendered = resolve; });
+    const applied: StyleSpecification[] = [];
+    let fetched = false;
+    const loader = new BasemapLoader({
+      initialOfflineApplied: true, initialRender,
+      fetcher: fakeFetch(async () => {
+        fetched = true;
+        return Response.json({ ...style(), sprite: 'https://example.test/icons' });
+      }),
+      applyStyle: (value) => applied.push(value), onState: () => {},
+    });
+    cleanups.push(() => loader.dispose());
+    const pending = loader.select('geographic');
+    await Bun.sleep(0);
+    expect(fetched).toBe(true);
+    expect(applied).toHaveLength(0);
+    await loader.select('offline');
+    rendered(); await pending;
+    expect(applied).toHaveLength(0);
+    expect(loader.state.status).toBe('offline');
+  });
+
   test('unmount aborts work without applying styles or publishing state afterward', async () => {
     let resolve!: (response: Response) => void;
     const h = harness(fakeFetch(async () => new Promise<Response>((done) => { resolve = done; })));

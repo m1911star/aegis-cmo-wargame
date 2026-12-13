@@ -64,6 +64,7 @@ interface BasemapLoaderOptions {
   requestTimeoutMs?: number;
   tileTimeoutMs?: number;
   initialOfflineApplied?: boolean;
+  initialRender?: Promise<void>;
 }
 
 /** Loads display-only styles. It never advances or replaces simulation state. */
@@ -139,6 +140,9 @@ export class BasemapLoader {
         if (!response.ok) throw new Error(`Map service returned ${response.status}`);
         style = prepareOnlineStyle(await response.json());
       }
+      // An online sprite starts blocking missing-image requests as soon as its style
+      // is installed. Let local markers register first, while fetching the style in parallel.
+      if (style.sprite && this.options.initialRender) await this.options.initialRender;
       if (this.disposed || request !== this.request) return;
       if (controller.signal.aborted) { this.fallback(mode); return; }
       clearTimeout(this.requestTimer);

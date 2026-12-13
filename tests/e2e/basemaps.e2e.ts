@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-async function mockBasemap(page: Page, tileResponse: (zoom: number) => Promise<number>) {
+async function mockBasemap(page: Page, tileResponse: (zoom: number) => Promise<number>, sprite?: string) {
   const counts = { tiles: 0, indexes: 0, themes: 0 };
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
@@ -10,7 +10,7 @@ async function mockBasemap(page: Page, tileResponse: (zoom: number) => Promise<n
     if (path.startsWith('/styles/')) {
       counts.themes++;
       return route.fulfill({ json: {
-        version: 8,
+        version: 8, sprite,
         sources: { earth: { type: 'vector', url: `${origin}/planet` } },
         layers: [
           { id: 'background', type: 'background', paint: { 'background-color': path.endsWith('dark') ? '#111111' : '#eeeeee' } },
@@ -76,6 +76,21 @@ test('keeps the local map during a slow tile load and reuses vector tiles across
   await expect(status).toHaveText('离线底图');
   await expect(localMap).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test('a slow online sprite cannot block selecting a local map marker', async ({ page }) => {
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  const sprite = 'https://example.test/icons';
+  await page.route(`${sprite}*`, async (route) => { await pending; await route.abort(); });
+  const { localMap } = await mockBasemap(page, async () => { await pending; return 200; }, sprite);
+  await expect(localMap).toBeVisible();
+  const canvas = page.locator('.maplibregl-canvas');
+  const bounds = (await canvas.boundingBox())!;
+  // The northernmost local marker in the default opening view, relative to the map center.
+  await canvas.click({ position: { x: bounds.width / 2 - 110, y: bounds.height / 2 - 50 } });
+  await expect(page.getByRole('region', { name: '详情' })).toContainText('RED-EYE');
+  release();
 });
 
 test('one online tile cannot uncover an otherwise incomplete viewport', async ({ page }) => {

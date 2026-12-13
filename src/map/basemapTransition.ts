@@ -51,6 +51,13 @@ export function createMapBasemapLoader(map: Map, offline: StyleSpecification, on
   });
   const loader = new BasemapLoader({
     initialOfflineApplied: true,
+    initialRender: new Promise<void>((resolve) => {
+      // A busy or failed local source must not hold up the online map indefinitely.
+      const timeout = setTimeout(resolve, 1500);
+      const finish = () => { clearTimeout(timeout); resolve(); };
+      map.once('load', finish);
+      map.once('remove', finish);
+    }),
     onState(state) {
       if (state.status !== 'online') cancelPrefetch();
       onState(state);
