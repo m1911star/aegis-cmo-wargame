@@ -20,11 +20,11 @@ async function mockBasemap(page: Page, tileResponse: (zoom: number) => Promise<n
     }
     if (path === '/planet') {
       counts.indexes++;
-      return route.fulfill({ json: { tiles: [`${origin}/tiles/{z}/{x}/{y}.pbf`], attribution: 'Local test tiles' } });
+      return route.fulfill({ json: { tiles: [`${origin}/planet/fixture/{z}/{x}/{y}.pbf`], attribution: 'Local test tiles' } });
     }
-    if (path.startsWith('/tiles/')) {
+    if (path.startsWith('/planet/fixture/')) {
       counts.tiles++;
-      const status = await tileResponse(Number(path.split('/')[2]));
+      const status = await tileResponse(Number(path.split('/')[3]));
       // An empty protobuf is a valid vector tile with no features.
       return route.fulfill({ status, contentType: 'application/x-protobuf', body: Buffer.alloc(0) });
     }
@@ -82,6 +82,34 @@ test('shows lower-resolution tiles while a zoomed view is still downloading', as
   await expect(status).toHaveText('OSM底图');
   await expect(schematic).toHaveCount(0);
   detailReady(200);
+});
+
+test('a deliberate drag hints at most two nearby tiles, respecting the data saver', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const hints: string[] = [];
+  page.on('request', (request) => {
+    if (request.headers()['sec-purpose'] === 'prefetch') hints.push(new URL(request.url()).pathname);
+  });
+  const { status, errors } = await mockBasemap(page, async () => 200);
+  await expect(status).toHaveText('OSM底图');
+  const drag = async (distance: number) => {
+    await page.mouse.move(920, 345);
+    await page.mouse.down();
+    await page.mouse.move(920 - distance, 345, { steps: 8 });
+    await page.mouse.up();
+  };
+  await drag(12);
+  expect(hints).toEqual([]);
+  await page.evaluate(() => Object.defineProperty(navigator, 'connection', { value: { saveData: true }, configurable: true }));
+  await drag(90);
+  expect(hints).toEqual([]);
+  await page.evaluate(() => Reflect.deleteProperty(navigator, 'connection'));
+  await drag(150);
+  await expect.poll(() => hints.length).toBe(2);
+  expect(hints.every((url) => url.startsWith('/planet/fixture/'))).toBe(true);
+  expect(new Set(hints).size).toBe(2);
+  await expect(page.locator('link[rel=prefetch]')).toHaveCount(0);
+  expect(errors).toEqual([]);
 });
 
 test('a failed tile source leaves the schematic usable until a successful retry', async ({ page }) => {

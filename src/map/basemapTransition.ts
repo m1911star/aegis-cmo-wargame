@@ -1,4 +1,5 @@
-import type { Map, Source, StyleSpecification } from 'maplibre-gl';
+import type { Map, Source, StyleSpecification, VectorTileSource } from 'maplibre-gl';
+import { installPanPrefetch } from './panPrefetch';
 import { BasemapLoader, type BasemapState } from './basemaps';
 import { TACTICAL_SOURCE_IDS } from './tacticalLayers';
 
@@ -28,9 +29,16 @@ export function mergeBasemapStyle(
 export function createMapBasemapLoader(map: Map, offline: StyleSpecification, onState: (state: BasemapState) => void) {
   let primarySource: string | undefined;
   let sourceWithTiles: Source | undefined;
+  const cancelPrefetch = installPanPrefetch(map, () => {
+    if (!primarySource || sourceWithTiles?.type !== 'vector' || loader.state.status !== 'online') return;
+    return map.getSource<VectorTileSource>(primarySource);
+  });
   const loader = new BasemapLoader({
     initialOfflineApplied: true,
-    onState,
+    onState(state) {
+      if (state.status !== 'online') cancelPrefetch();
+      onState(state);
+    },
     applyStyle(style, reload) {
       // The optional hillshade raster can finish before the actual geography.
       const ids = Object.keys(style.sources);
