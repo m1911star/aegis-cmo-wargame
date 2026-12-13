@@ -29,6 +29,16 @@ test('restarts the same blue exercise from its result, without replacing the ran
   await expect(result.getByRole('button', { name: '同条件再试' })).toBeVisible();
 });
 
+test('skipping the guide does not open details over a new compact Blue attempt', async ({ page }) => {
+  await page.getByRole('button', { name: /跳过指引/ }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByText('更多工具', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '+5秒' }).click();
+  await page.getByRole('button', { name: '同条件再试' }).click();
+  await expect(page.getByRole('region', { name: '演练开局' })).toContainText('蓝方主要目标');
+  await expect(page.getByRole('region', { name: '详情' })).toBeHidden();
+});
+
 test('shows the blue opening instead of the inspector after a narrow-screen retry', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByText('更多工具', { exact: true })).toBeVisible();

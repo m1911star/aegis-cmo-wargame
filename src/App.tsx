@@ -94,8 +94,8 @@ export default function App() {
   useEffect(() => useWargameStore.subscribe(
     (s) => [s.selectedContactId ?? s.selectedUnitId, s.playerSide] as const,
     ([selection, side], [, previousSide]) => {
-      if (side !== previousSide && isExerciseOpening(useWargameStore.getState()) && guidePage !== 'closed') {
-        setGuidePage('auto');
+      if (side !== previousSide && isExerciseOpening(useWargameStore.getState())) {
+        setGuidePage((page) => page === 'closed' ? page : 'auto');
         if (isNarrowWorkspace()) {
           setPanels(initialPanels());
           return;
@@ -104,7 +104,7 @@ export default function App() {
       if (selection) openInspector();
     },
     { equalityFn: shallow },
-  ), [openInspector, guidePage]);
+  ), [openInspector]);
 
   useEffect(() => {
     if (compactRouteEditor) {
