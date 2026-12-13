@@ -1,0 +1,102 @@
+import { expect, test, type Page } from '@playwright/test';
+
+async function mockBasemap(page: Page, tileResponse: (zoom: number) => Promise<number>) {
+  const counts = { tiles: 0, indexes: 0, themes: 0 };
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const origin = 'https://tiles.openfreemap.org';
+  await page.route(`${origin}/**`, async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.startsWith('/styles/')) {
+      counts.themes++;
+      return route.fulfill({ json: {
+        version: 8,
+        sources: { earth: { type: 'vector', url: `${origin}/planet` } },
+        layers: [
+          { id: 'background', type: 'background', paint: { 'background-color': path.endsWith('dark') ? '#111111' : '#eeeeee' } },
+          { id: 'land', source: 'earth', 'source-layer': 'land', type: 'fill' },
+        ],
+      } });
+    }
+    if (path === '/planet') {
+      counts.indexes++;
+      return route.fulfill({ json: { tiles: [`${origin}/tiles/{z}/{x}/{y}.pbf`], attribution: 'Local test tiles' } });
+    }
+    if (path.startsWith('/tiles/')) {
+      counts.tiles++;
+      const status = await tileResponse(Number(path.split('/')[2]));
+      // An empty protobuf is a valid vector tile with no features.
+      return route.fulfill({ status, contentType: 'application/x-protobuf', body: Buffer.alloc(0) });
+    }
+    return route.abort();
+  });
+  await page.goto('/');
+  const status = page.locator('.basemap-controls [role=status]');
+  const schematic = page.locator('.tactical-scanlines');
+  await expect.poll(() => counts.tiles).toBeGreaterThan(0);
+  return { status, schematic, counts, errors };
+}
+
+test('keeps the local map during a slow tile load and reuses vector tiles across themes', async ({ page }) => {
+  let release!: (status: number) => void;
+  const pending = new Promise<number>((resolve) => { release = resolve; });
+  const { status, schematic, counts, errors } = await mockBasemap(page, () => pending);
+  await expect(status).toContainText('加载中');
+  await expect(schematic).toBeVisible();
+  await page.getByRole('button', { name: '包线图层', exact: true }).click();
+  const basemap = page.getByLabel('地理底图');
+  await expect(basemap).toBeEnabled();
+  release(200);
+  await expect(status).toHaveText('OSM底图');
+  await expect(schematic).toHaveCount(0);
+  const initialRequests = counts.tiles;
+  const themes = counts.themes;
+  await basemap.selectOption('dark');
+  await expect.poll(() => counts.themes).toBeGreaterThan(themes);
+  await expect(status).toHaveAttribute('title', '深色地理图');
+  await expect(status).toHaveText('OSM底图');
+  expect(counts.tiles).toBe(initialRequests);
+  expect(counts.indexes).toBe(1);
+  await basemap.selectOption('offline');
+  await expect(status).toHaveText('离线底图');
+  await expect(schematic).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('shows lower-resolution tiles while a zoomed view is still downloading', async ({ page }) => {
+  let coarseReady!: (status: number) => void;
+  let detailReady!: (status: number) => void;
+  const coarse = new Promise<number>((resolve) => { coarseReady = resolve; });
+  const detail = new Promise<number>((resolve) => { detailReady = resolve; });
+  let openingZoom: number | undefined;
+  let requestedDetail = false;
+  const { status, schematic } = await mockBasemap(page, (zoom) => {
+    openingZoom ??= zoom;
+    if (zoom <= openingZoom) return coarse;
+    requestedDetail = true;
+    return detail;
+  });
+  await page.locator('.maplibregl-ctrl-zoom-in').click();
+  await expect.poll(() => requestedDetail).toBe(true);
+  coarseReady(200);
+  await expect(status).toHaveText('OSM底图');
+  await expect(schematic).toHaveCount(0);
+  detailReady(200);
+});
+
+test('a failed tile source leaves the schematic usable until a successful retry', async ({ page }) => {
+  let response = 503;
+  const { status, schematic, counts, errors } = await mockBasemap(page, async () => response);
+  const retry = page.locator('.basemap-controls').getByRole('button', { name: '重试' });
+  await expect(retry).toBeVisible();
+  await expect(status).toHaveText('离线底图');
+  await expect(schematic).toBeVisible();
+  const failedRequests = counts.tiles;
+  response = 200;
+  await retry.click();
+  await expect(status).toHaveText('OSM底图');
+  await expect(schematic).toHaveCount(0);
+  await expect(retry).toHaveCount(0);
+  expect(counts.tiles).toBeGreaterThan(failedRequests);
+  expect(errors).toEqual([]);
+});

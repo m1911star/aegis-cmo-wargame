@@ -2,7 +2,14 @@ import type { Map, LayerSpecification, SourceSpecification } from 'maplibre-gl';
 
 export type TacticalLayerHost = Pick<Map, 'getSource' | 'addSource' | 'getLayer' | 'addLayer'>;
 
-// A style swap clears custom layers. Reinstall them without touching the simulation world.
+export const TACTICAL_SOURCE_IDS: ReadonlySet<string> = new Set([
+  'terrain-source', 'land-zones-source', 'acoustic-zones-source', 'weather-zones-source',
+  'control-zones-source', 'missions-source', 'envelopes-source', 'aou-source',
+  'waypoints-line-source', 'waypoints-node-source', 'missiles-trail-source', 'missiles-point-source',
+  'rp-source', 'explosions-source', 'fire-control-source', 'units-source', 'ruler-source', 'draw-polygon-source',
+]);
+
+// A style swap can clear custom layers. Reinstall them without touching the simulation world.
 export function installTacticalLayers(map: TacticalLayerHost) {
   const addSource = (id: string, source: SourceSpecification) => {
     if (!map.getSource(id)) map.addSource(id, source);
@@ -15,24 +22,7 @@ export function installTacticalLayers(map: TacticalLayerHost) {
     type: 'FeatureCollection',
     features: [],
   };
-  addSource('terrain-source', { type: 'geojson', data: emptyFC });
-  addSource('land-zones-source', { type: 'geojson', data: emptyFC });
-  addSource('acoustic-zones-source', { type: 'geojson', data: emptyFC });
-  addSource('weather-zones-source', { type: 'geojson', data: emptyFC });
-  addSource('control-zones-source', { type: 'geojson', data: emptyFC });
-  addSource('missions-source', { type: 'geojson', data: emptyFC });
-  addSource('envelopes-source', { type: 'geojson', data: emptyFC });
-  addSource('aou-source', { type: 'geojson', data: emptyFC });
-  addSource('waypoints-line-source', { type: 'geojson', data: emptyFC });
-  addSource('waypoints-node-source', { type: 'geojson', data: emptyFC });
-  addSource('missiles-trail-source', { type: 'geojson', data: emptyFC });
-  addSource('missiles-point-source', { type: 'geojson', data: emptyFC });
-  addSource('rp-source', { type: 'geojson', data: emptyFC });
-  addSource('explosions-source', { type: 'geojson', data: emptyFC });
-  addSource('fire-control-source', { type: 'geojson', data: emptyFC });
-  addSource('units-source', { type: 'geojson', data: emptyFC });
-  addSource('ruler-source', { type: 'geojson', data: emptyFC });
-  addSource('draw-polygon-source', { type: 'geojson', data: emptyFC });
+  for (const id of TACTICAL_SOURCE_IDS) addSource(id, { type: 'geojson', data: emptyFC });
 
   addLayer({
     id: 'land-zones-fill-layer',

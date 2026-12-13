@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { preload } from 'react-dom';
 import maplibregl from 'maplibre-gl';
 import ms from 'milsymbol';
 import { shallow } from 'zustand/shallow';
@@ -6,7 +7,11 @@ import { useWargameStore } from '../store/useWargameStore';
 import { projectTacticalState } from './tacticalProjection';
 import { createOfflineBasemap } from './offlineBasemap';
 import { installTacticalLayers } from './tacticalLayers';
-import { BasemapLoader, BASEMAP_PRESETS, initialBasemapState, basemapFallbackImage, type BasemapState } from './basemaps';
+import { createMapBasemapLoader } from './basemapTransition';
+import {
+  BASEMAP_PRESETS, OPENFREEMAP_TILEJSON, initialBasemapState, basemapFallbackImage,
+  type BasemapLoader, type BasemapState,
+} from './basemaps';
 import { getBearingDeg, getDistanceKm } from '../engine/simulationEngine';
 import { evaluateFireControl } from '../engine/fireControl';
 import { sanitizeSidc } from '../validation/wargameSchemas';
@@ -29,6 +34,8 @@ export const TacticalMapCanvas = React.memo(function TacticalMapCanvas({
   const mapRef = useRef<maplibregl.Map | null>(null);
   const basemapLoaderRef = useRef<BasemapLoader | null>(null);
   const basemapMode = useWargameStore((s) => s.basemapMode);
+  // Both online themes use the same TileJSON. Request it in parallel with the style.
+  if (basemapMode !== 'offline') preload(OPENFREEMAP_TILEJSON, { as: 'fetch', crossOrigin: 'anonymous' });
   const [basemapState, setBasemapState] = useState<BasemapState>(() => initialBasemapState(basemapMode));
   const cursorReadoutRef = useRef<HTMLSpanElement | null>(null);
   const cursorPendingRef = useRef<[number, number]>([124.2, 26.2]);
@@ -71,6 +78,7 @@ export const TacticalMapCanvas = React.memo(function TacticalMapCanvas({
     const initialScenario = initialState.currentScenario;
     const initialBasemapMode = initialState.basemapMode;
 
+    const offline = createOfflineBasemap();
     const map = new maplibregl.Map({
       container: mapContainerRef.current,
       center: initialScenario.initialCamera.center,
@@ -81,7 +89,9 @@ export const TacticalMapCanvas = React.memo(function TacticalMapCanvas({
       maxZoom: 18,
       boxZoom: false,
       attributionControl: { compact: false },
-      style: createOfflineBasemap(),
+      // Let lower-resolution tiles fill in during a fast zoom while detail arrives.
+      cancelPendingTileRequestsWhileZooming: false,
+      style: offline,
     });
 
     mapRef.current = map;
@@ -90,24 +100,8 @@ export const TacticalMapCanvas = React.memo(function TacticalMapCanvas({
       cursorReadoutRef.current.textContent = `${initialScenario.initialCamera.center[1].toFixed(3)}°N, ${initialScenario.initialCamera.center[0].toFixed(3)}°E`;
     }
     map.addControl(new maplibregl.NavigationControl({ showCompass: true }), 'top-left');
-    const basemapLoader = new BasemapLoader({
-      applyStyle: (style) => { map.setStyle(style, { diff: false }); },
-      onState: setBasemapState,
-      initialOfflineApplied: true,
-    });
+    const basemapLoader = createMapBasemapLoader(map, offline, setBasemapState);
     basemapLoaderRef.current = basemapLoader;
-    map.on('error', (event) => {
-      const sourceId = 'sourceId' in event && typeof event.sourceId === 'string' ? event.sourceId : undefined;
-      basemapLoader.reportResourceError(sourceId);
-    });
-    map.on('idle', () => {
-      if (basemapLoader.baseSourceIds.some((id) => map.getSource(id) && map.isSourceLoaded(id))) basemapLoader.markReady();
-    });
-    map.on('sourcedata', (event) => {
-      // Continuous panning or live tactical updates may prevent idle; a loaded base tile is enough.
-      if (basemapLoader.baseSourceIds.includes(event.sourceId) && event.sourceDataType === 'content' &&
-          'tile' in event && event.tile) basemapLoader.markReady();
-    });
 
     // ------------------------------------------------------------------------
     // 动态注册北约 MIL-STD-2525C / APP-6 军标雪碧图与专用战术图标
@@ -379,9 +373,12 @@ export const TacticalMapCanvas = React.memo(function TacticalMapCanvas({
       syncRulerLayer();
     };
 
+    let syncedSource: maplibregl.Source | undefined;
     map.on('style.load', () => {
+      if (syncedSource && map.getSource('units-source') === syncedSource) return;
       installTacticalLayers(map);
       syncStoreToLayers();
+      syncedSource = map.getSource('units-source');
     });
 
     // ------------------------------------------------------------------------
@@ -778,9 +775,10 @@ export const TacticalMapCanvas = React.memo(function TacticalMapCanvas({
         <span
           role="status"
           className={`text-[10px] ${basemapState.status === 'error' || basemapState.status === 'degraded' ? 'text-amber-300' : 'text-slate-400'}`}
-          title={basemapState.message ?? BASEMAP_PRESETS[basemapMode].label}
+          title={basemapState.message ?? (basemapState.status === 'loading' && basemapState.active === 'offline'
+            ? '正在加载地理数据，暂时显示离线示意图' : BASEMAP_PRESETS[basemapMode].label)}
         >
-          {basemapState.active === 'offline' ? '离线底图' : 'OSM底图'}
+          {basemapState.status === 'loading' ? '底图加载中…' : basemapState.active === 'offline' ? '离线底图' : 'OSM底图'}
         </span>
         <button
           aria-pressed={interactionMode === 'box_select'}

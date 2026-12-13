@@ -3,6 +3,7 @@ import { createOfflineBasemap } from './offlineBasemap';
 
 export type BasemapMode = 'geographic' | 'dark' | 'offline';
 export const DEFAULT_BASEMAP: BasemapMode = 'geographic';
+export const OPENFREEMAP_TILEJSON = 'https://tiles.openfreemap.org/planet';
 
 export const BASEMAP_PRESETS: Record<BasemapMode, { label: string; description: string; styleUrl?: string }> = {
   geographic: { label: '真实地理图', description: 'OpenStreetMap 地理数据与地表底色，非卫星照片',
@@ -56,7 +57,8 @@ export function basemapFallbackImage(id: string) {
 }
 
 interface BasemapLoaderOptions {
-  applyStyle: (style: StyleSpecification) => void;
+  applyStyle: (style: StyleSpecification, reload?: boolean) => void;
+  onTilesReady?: () => void;
   onState: (state: BasemapState) => void;
   fetcher?: typeof fetch;
   requestTimeoutMs?: number;
@@ -72,9 +74,10 @@ export class BasemapLoader {
   private controller?: AbortController;
   private requestTimer?: ReturnType<typeof setTimeout>;
   private tileTimer?: ReturnType<typeof setTimeout>;
+  private partialTimer?: ReturnType<typeof setTimeout>;
   private disposed = false;
   private cache = new Map<BasemapMode, StyleSpecification>();
-  baseSourceIds: string[] = [];
+  private baseSourceIds: string[] = [];
 
   constructor(private options: BasemapLoaderOptions) {
     this.appliedOffline = options.initialOfflineApplied === true;
@@ -91,7 +94,13 @@ export class BasemapLoader {
   private stopPending() {
     this.controller?.abort();
     clearTimeout(this.requestTimer);
+    this.stopWaitingForTiles();
+  }
+
+  private stopWaitingForTiles() {
     clearTimeout(this.tileTimer);
+    clearTimeout(this.partialTimer);
+    this.tileTimer = this.partialTimer = undefined;
   }
 
   private fallback(mode: BasemapMode) {
@@ -110,8 +119,8 @@ export class BasemapLoader {
     if (this.disposed) return;
     this.stopPending();
     const request = ++this.request;
+    this.baseSourceIds = [];
     if (mode === 'offline') {
-      this.baseSourceIds = [];
       this.update(initialBasemapState(mode));
       if (!this.appliedOffline || retry) {
         this.appliedOffline = true;
@@ -137,25 +146,35 @@ export class BasemapLoader {
       clearTimeout(this.requestTimer);
       this.cache.set(mode, style);
       this.baseSourceIds = Object.keys(style.sources);
-      this.update({ requested: mode, active: mode, status: 'loading' });
+      // The visible basemap stays active until its replacement has tiles to draw.
+      const reload = retry && !this.appliedOffline;
       this.appliedOffline = false;
-      this.options.applyStyle(structuredClone(style));
       this.tileTimer = setTimeout(() => {
         if (request === this.request) this.fallback(mode);
       }, this.options.tileTimeoutMs ?? 20000);
+      this.options.applyStyle(structuredClone(style), reload);
     } catch {
       if (!this.disposed && request === this.request) this.fallback(mode);
     }
   }
 
-  markReady() {
-    if (this.current.active === 'offline' || this.disposed) return;
-    clearTimeout(this.tileTimer);
-    if (this.current.status === 'loading') this.update({ ...this.current, status: 'online' });
+  markReady(fullyLoaded = true) {
+    if (this.tileTimer === undefined && this.partialTimer === undefined) return;
+    // Give adjacent tiles a chance to arrive, but don't wait for idle during a continuous pan.
+    if (!fullyLoaded) {
+      clearTimeout(this.tileTimer);
+      this.tileTimer = undefined;
+      this.partialTimer ??= setTimeout(() => this.markReady(), 500);
+      return;
+    }
+    this.stopWaitingForTiles();
+    this.options.onTilesReady?.();
+    this.update({ ...this.current, active: this.current.requested,
+      status: this.current.status === 'degraded' ? 'degraded' : 'online' });
   }
 
   reportResourceError(sourceId?: string) {
-    if (this.disposed || this.current.active === 'offline' || !sourceId || !this.baseSourceIds.includes(sourceId)) return;
+    if (this.disposed || !sourceId || !this.baseSourceIds.includes(sourceId) || this.current.status === 'degraded') return;
     this.update({ ...this.current, status: 'degraded',
       message: '部分真实地图数据未能加载。可重试或切换离线示意图。' });
   }

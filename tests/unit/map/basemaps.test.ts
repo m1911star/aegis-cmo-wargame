@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import type { LayerSpecification, SourceSpecification, StyleSpecification } from 'maplibre-gl';
 import { BasemapLoader, BASEMAP_PRESETS, DEFAULT_BASEMAP, prepareOnlineStyle, basemapFallbackImage, type BasemapState } from '../../../src/map/basemaps';
+import { mergeBasemapStyle } from '../../../src/map/basemapTransition';
 import { createOfflineBasemap } from '../../../src/map/offlineBasemap';
 import { installTacticalLayers, type TacticalLayerHost } from '../../../src/map/tacticalLayers';
 import { useWargameStore as store } from '../../../src/store/useWargameStore';
@@ -80,9 +81,44 @@ describe('Loading, failure and lifecycle', () => {
     const h = harness(fakeFetch(async (_, init) => { credentials = init?.credentials; return Response.json(style()); }));
     await h.loader.select('geographic');
     expect(credentials).toBe('omit'); expect(h.loader.state.status).toBe('loading');
-    expect(h.loader.state.active).toBe('geographic');
+    expect(h.loader.state.active).toBe('offline'); // The local background still covers the pending tiles.
     expect(h.applied[0].sources).toHaveProperty('earth');
     h.loader.markReady(); expect(h.loader.state.status).toBe('online');
+    expect(h.loader.state.active).toBe('geographic');
+  });
+
+  test('the pending theme ignores late tiles and errors from the previous style', async () => {
+    let resolve!: (response: Response) => void;
+    const h = harness(fakeFetch(async (url) => url === BASEMAP_PRESETS.dark.styleUrl
+      ? new Promise<Response>((done) => { resolve = done; }) : Response.json(style())));
+    await h.loader.select('geographic');
+    h.loader.markReady(false);
+    expect(h.loader.state.status).toBe('loading');
+    h.loader.markReady();
+    const pending = h.loader.select('dark');
+    h.loader.reportResourceError('earth');
+    h.loader.markReady();
+    expect(h.loader.state).toEqual({ requested: 'dark', active: 'geographic', status: 'loading' });
+    resolve(Response.json(style('dark'))); await pending;
+    h.loader.markReady();
+    expect(h.loader.state).toEqual({ requested: 'dark', active: 'dark', status: 'online' });
+  });
+
+  test('only a retry of an applied online style forces a resource reload', async () => {
+    const reloads: boolean[] = [];
+    const loader = new BasemapLoader({
+      fetcher: fakeFetch(async () => Response.json(style())),
+      applyStyle: (_, reload) => reloads.push(Boolean(reload)),
+      initialOfflineApplied: true,
+      onState: () => {},
+    });
+    cleanups.push(() => loader.dispose());
+    await loader.select('geographic', true);
+    loader.reportResourceError('earth');
+    await loader.select('geographic', true);
+    loader.markReady();
+    await loader.select('dark');
+    expect(reloads).toEqual([false, true, false]);
   });
 
   test('HTTP failure explicitly reports a local schematic fallback; retry can recover', async () => {
@@ -154,6 +190,27 @@ describe('Loading, failure and lifecycle', () => {
     // Offline basemap was already applied at map creation, so fallback does not reload it a second time!
     expect(applied).toHaveLength(0);
   });
+});
+
+test('style diffs keep a single offline backdrop below the live overlays until first display', () => {
+  const offline = createOfflineBasemap();
+  const previous = structuredClone(offline);
+  previous.sources['units-source'] = { type: 'geojson', data: { type: 'Point', coordinates: [1, 2] } };
+  previous.layers.push({ id: 'units-symbol-layer', type: 'symbol', source: 'units-source' });
+  const online = style();
+  const pending = mergeBasemapStyle(previous, online, offline);
+  const switched = mergeBasemapStyle(pending, style('dark'), offline);
+  expect(switched.layers.map((layer) => layer.id)).toEqual([
+    'water', ...offline.layers.map((layer) => layer.id), 'units-symbol-layer',
+  ]);
+  expect(switched.sources['units-source']).toBe(previous.sources['units-source']);
+  expect(online.layers).toHaveLength(1);
+  const restored = mergeBasemapStyle(switched, offline, offline);
+  expect(restored).toEqual(previous);
+  const visible = mergeBasemapStyle({ ...online, sources: { ...online.sources, 'units-source': previous.sources['units-source'] },
+    layers: [online.layers[0], previous.layers.at(-1)!] }, style('dark'), offline);
+  expect(visible.sources).not.toHaveProperty('procedural-land');
+  expect(visible.layers.map((layer) => layer.id)).toEqual(['water', 'units-symbol-layer']);
 });
 
 test('all tactical overlays reinstall after a style change, without duplicate registration', () => {
