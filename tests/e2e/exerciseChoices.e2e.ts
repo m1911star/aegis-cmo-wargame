@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 test('delivers the marker vessel using the blue map handoff and explains the win', async ({ page }) => {
-  test.setTimeout(75_000);
+  test.setTimeout(135_000);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.route('https://tiles.openfreemap.org/**', (route) => route.abort());
   await page.goto('/');
@@ -31,5 +31,12 @@ test('delivers the marker vessel using the blue map handoff and explains the win
   const evidence = page.getByRole('region', { name: '本局结算依据' });
   await expect(evidence).toContainText('主要目标已达成 · 让标志船抵达交接点', { timeout: 55_000 });
   await expect(evidence).toContainText('目标达成记录');
-  await expect(page.getByRole('dialog', { name: '战后结算与评估' })).toContainText('战役/任务胜利');
+  const result = page.getByRole('dialog', { name: '战后结算与评估' });
+  await expect(result).toContainText('战役/任务胜利');
+  await result.getByRole('button', { name: '同条件再试' }).click();
+  await page.getByRole('button', { name: '60×', exact: true }).click();
+  const comparison = result.getByRole('region', { name: '同条件对比' });
+  await expect(comparison).toBeVisible({ timeout: 55_000 });
+  await expect(comparison.getByRole('row', { name: /让标志船抵达交接点/ })).toHaveAccessibleName(/已达成 \d\d:\d\d.*未达成/);
+  await expect(comparison.getByRole('row', { name: /本方积分/ })).toHaveAccessibleName(/140.*40/);
 });

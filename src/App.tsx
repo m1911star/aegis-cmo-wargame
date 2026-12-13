@@ -17,7 +17,7 @@ import { TutorialChecklistOverlay } from './components/TutorialChecklistOverlay'
 import { FirstExerciseCard } from './components/FirstExerciseCard';
 import { ActionFeedbackToast } from './components/ActionFeedbackToast';
 import { ReplayPlayerBar } from './components/ReplayPlayerBar';
-import { BattleResultOverlay } from './components/modals/BattleResultOverlay';
+import { BattleResultOverlay, type ExerciseAttempt } from './components/modals/BattleResultOverlay';
 import { DraggableTacviewViewport } from './components/tacview/DraggableTacviewViewport';
 
 const NARROW_WORKSPACE = '(max-width: 900px)';
@@ -41,6 +41,7 @@ export default function App() {
   const [panels, setPanels] = useState(initialPanels);
   const [compact, setCompact] = useState(isNarrowWorkspace);
   const [debriefDismissed, setDebriefDismissed] = useState(false);
+  const [previousAttempt, setPreviousAttempt] = useState<ExerciseAttempt>();
   const [dismissedOpening, setDismissedOpening] = useState<ScenarioDefinition | null>(null);
   const inspectorRef = useRef<HTMLDivElement>(null);
   const focusInspector = useRef(false);
@@ -57,6 +58,12 @@ export default function App() {
   const showOpening = openingScenario !== null && openingScenario !== dismissedOpening;
 
   useEffect(() => { void useWargameStore.getState().refreshAutosaveAvailability(); }, []);
+
+  useEffect(() => useWargameStore.subscribe(
+    (s) => [selectSimulationSession(s), s.playerSide, s.playMode, s.catalog] as const,
+    () => setPreviousAttempt(undefined),
+    { equalityFn: shallow },
+  ), []);
 
   useEffect(() => {
     if (!battleResult) setDebriefDismissed(false);
@@ -304,7 +311,7 @@ export default function App() {
       {/* 模态框：战役简报、装备数据库、实时兵力投放、想定 JSON 序列化 */}
       <TacticalModals />
       {battleResult && !replayPlayer && !modalOpen && !debriefDismissed && (
-        <BattleResultOverlay onDismiss={() => setDebriefDismissed(true)} />
+        <BattleResultOverlay previousAttempt={previousAttempt} onRetry={setPreviousAttempt} onDismiss={() => setDebriefDismissed(true)} />
       )}
       <ActionFeedbackToast />
       <RiskEngagementDialog />

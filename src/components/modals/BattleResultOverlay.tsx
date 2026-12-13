@@ -2,7 +2,7 @@ import React from 'react';
 import { Award, ChartColumn, Compass, RotateCcw } from 'lucide-react';
 import { evaluateBattleAssessment } from '../../engine/simulation/battleAssessment';
 import { INFORMATION_EXERCISE } from '../../scenarios/informationExercise';
-import { exerciseClock, projectExerciseDebrief } from '../../ui/exerciseDebrief';
+import { exerciseClock, objectiveRecordedAt, projectExerciseDebrief } from '../../ui/exerciseDebrief';
 import { exerciseTaskClock, exerciseTaskEndReason, exerciseTaskPhase, exerciseTaskTitle } from '../../ui/exerciseTask';
 import { captureBattleRecording } from '../../store/battleRecording';
 import { useWargameStore } from '../../store/useWargameStore';
@@ -16,11 +16,19 @@ const OUTCOME_LABELS = {
   draw: '战术相持 / 平局 (DRAW)',
 } as const;
 
+export type ExerciseAttempt = {
+  points: number;
+  goals: Record<string, string>;
+  schedule: string;
+};
+
 interface Props {
   onDismiss: () => void;
+  onRetry: (attempt: ExerciseAttempt) => void;
+  previousAttempt?: ExerciseAttempt;
 }
 
-export const BattleResultOverlay: React.FC<Props> = ({ onDismiss }) => {
+export const BattleResultOverlay: React.FC<Props> = ({ onDismiss, onRetry, previousAttempt }) => {
   const battleResult = useWargameStore((s) => s.battleResult);
   const exerciseTask = useWargameStore((s) => s.exerciseTask);
   const taskCallsign = useWargameStore((s) => {
@@ -54,6 +62,16 @@ export const BattleResultOverlay: React.FC<Props> = ({ onDismiss }) => {
     ? `积分：红方 ${score.redScore} · 蓝方 ${score.blueScore}`
     : `积分评级：${evaluateBattleAssessment(score, currentScenario.victoryConditions).summary}（红 ${score.redScore} : 蓝 ${score.blueScore}）`;
   const sideObjectives = objectives.filter((obj) => obj.side === side);
+  const attempt: ExerciseAttempt | undefined = shortExercise ? {
+    points: side === 'RED' ? score.redScore : score.blueScore,
+    goals: Object.fromEntries(sideObjectives.map(({ id }) => {
+      const status = objectiveProgress[id];
+      if (status !== 'achieved') return [id, status === 'failed' ? '未达成' : '未结算'];
+      const time = objectiveRecordedAt(id, side, logs);
+      return [id, time === undefined ? '已达成' : `已达成 ${exerciseClock(time, startTime)}`];
+    })),
+    schedule: task ? exerciseTaskPhase[task.phase] : '未安排',
+  } : undefined;
   const failedRequired = sideObjectives.filter((obj) => obj.required && objectiveProgress[obj.id] !== 'achieved');
 
   return (
@@ -83,6 +101,7 @@ export const BattleResultOverlay: React.FC<Props> = ({ onDismiss }) => {
                     {moment && <p className="text-muted-foreground">{exerciseClock(moment.simTime, startTime)} · {moment.label}</p>}
                   </div>
                 ))}
+                <p className="text-slate-300">选择「同条件再试」可保留席位与开局，下局结束后对比两次结果。</p>
               </section>
             ) : (
               <div className="text-muted-foreground">
@@ -92,6 +111,28 @@ export const BattleResultOverlay: React.FC<Props> = ({ onDismiss }) => {
             )}
             <div className="text-cyan-300">{scoreSummary}</div>
           </div>
+
+          {attempt && previousAttempt && (
+            <section aria-label="同条件对比" className="rounded-lg border border-sky-400/25 bg-sky-400/5 p-3">
+              <table className="w-full text-left text-xs tabular-nums">
+                <caption className="pb-2 text-left font-semibold text-sky-200">同条件对比 · {side === 'RED' ? '红方' : '蓝方'}</caption>
+                <thead className="text-slate-400">
+                  <tr><th scope="col">项目</th><th scope="col" className="w-1/4">上局</th><th scope="col" className="w-1/4">本局</th></tr>
+                </thead>
+                <tbody>
+                  {sideObjectives.map(({ id, title, required, points }) => (
+                    <tr key={id} className="border-b border-border">
+                      <th scope="row" className="py-2 pr-2 font-normal"><span className="block text-[11px] text-slate-400">{required ? '主要目标' : '次要目标'} · {points} 分</span>{title}</th>
+                      <td className="pr-1 text-slate-400">{previousAttempt.goals[id] ?? '无记录'}</td>
+                      <td className={previousAttempt.goals[id] !== attempt.goals[id] ? 'font-semibold text-sky-200' : ''}>{attempt.goals[id]}</td>
+                    </tr>
+                  ))}
+                  <tr><th scope="row" className="py-2 text-left font-normal">本方积分</th><td>{previousAttempt.points}</td><td>{attempt.points}</td></tr>
+                  <tr><th scope="row" className="text-left font-normal">可选排程 · 不计分</th><td>{previousAttempt.schedule}</td><td>{attempt.schedule}</td></tr>
+                </tbody>
+              </table>
+            </section>
+          )}
 
           {task && taskEnd && <section aria-label="演练任务记录" className="space-y-1.5 rounded-lg border border-border bg-muted/35 p-3.5">
             <p className="font-semibold">演练任务 · {exerciseTaskPhase[task.phase]} · {exerciseTaskTitle[task.criterion.kind]}{taskCallsign && ` · ${taskCallsign}`}</p>
@@ -114,7 +155,7 @@ export const BattleResultOverlay: React.FC<Props> = ({ onDismiss }) => {
             </div>
           </div>
 
-          <div className="p-3.5 rounded-lg bg-muted/35 border border-border space-y-2">
+          {!(attempt && previousAttempt) && <div className="p-3.5 rounded-lg bg-muted/35 border border-border space-y-2">
             <div className="text-primary font-semibold">本方任务目标对账 ({side})</div>
             {sideObjectives.length === 0 ? (
               <p className="text-muted-foreground">本想定按综合积分与战损裁决。</p>
@@ -133,7 +174,7 @@ export const BattleResultOverlay: React.FC<Props> = ({ onDismiss }) => {
                 })}
               </ul>
             )}
-          </div>
+          </div>}
 
         </div>
 
@@ -145,11 +186,11 @@ export const BattleResultOverlay: React.FC<Props> = ({ onDismiss }) => {
           >
             <ChartColumn className="w-3.5 h-3.5" /><span>查看完整复盘 (AAR)</span>
           </Button>
-          {shortExercise && (
+          {attempt && (
             <Button
               disabled={replayOpen}
-              title={replayOpen ? '请先退出回放' : undefined}
-              onClick={() => { if (!useWargameStore.getState().replayPlayer && retryExercise()) onDismiss(); }}
+              title={replayOpen ? '请先退出回放' : '保留席位和种子，结束后与本局对比'}
+              onClick={() => { if (retryExercise()) onRetry(attempt); }}
             >
               <RotateCcw className="w-3.5 h-3.5" /><span>同条件再试</span>
             </Button>

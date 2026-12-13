@@ -18,13 +18,17 @@ function relatedMoment(goal: ScenarioObjective, events: readonly AarEventRecord[
   }
 }
 
+export function objectiveRecordedAt(id: string, side: ScenarioObjective['side'], logs: readonly CombatLogEntry[]) {
+  return logs.find((log) => log.side === side && log.category === 'EVENT' &&
+    log.id === objectiveResolutionLogId(id, log.simTime))?.simTime;
+}
+
 export function projectExerciseDebrief(side: ScenarioObjective['side'], objectives: readonly ScenarioObjective[],
   progress: ObjectiveProgress, logs: readonly CombatLogEntry[], events: readonly AarEventRecord[]) {
   return objectives.filter((goal) => goal.side === side && goal.required).map((goal) => {
     const status = progress[goal.id] ?? 'pending';
-    const achieved = status === 'achieved' && logs.find((log) => log.side === side && log.category === 'EVENT' &&
-      log.id === objectiveResolutionLogId(goal.id, log.simTime));
-    const moment = achieved ? { label: '目标达成记录', simTime: achieved.simTime } : relatedMoment(goal, events);
+    const time = status === 'achieved' ? objectiveRecordedAt(goal.id, side, logs) : undefined;
+    const moment = time !== undefined ? { label: '目标达成记录', simTime: time } : relatedMoment(goal, events);
     return { id: goal.id, title: goal.title, status, moment };
   });
 }
